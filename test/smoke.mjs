@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import vm from "node:vm";
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
@@ -243,11 +244,39 @@ try {
   const initRes = await client1.request("initialize", {
     protocolVersion: "2025-03-26",
     capabilities: {},
-    clientInfo: { name: "smoke-test", version: "1.2.3" },
+    clientInfo: { name: "smoke-test", version: "1.3.0" },
   });
   assert.equal(initRes.result.serverInfo.name, "gogoai-media-mcp");
-  assert.equal(initRes.result.serverInfo.version, "1.2.3");
+  assert.equal(initRes.result.serverInfo.version, "1.3.0");
+  assert.equal(typeof initRes.result.capabilities.resources, "object");
   client1.notify("notifications/initialized");
+
+  // MCP Apps tools/list metadata & app-only read_media_data_url tool
+  const toolsListRes = await client1.request("tools/list", {});
+  const genTool = toolsListRes.result.tools.find((t) => t.name === "generate_image");
+  const editTool = toolsListRes.result.tools.find((t) => t.name === "edit_image");
+  const readTool = toolsListRes.result.tools.find((t) => t.name === "read_media_data_url");
+  assert.equal(genTool._meta.ui.resourceUri, "ui://gogoai-media/viewer.html");
+  assert.equal(editTool._meta.ui.resourceUri, "ui://gogoai-media/viewer.html");
+  assert.deepEqual(readTool._meta.ui.visibility, ["app"]);
+
+  // MCP Apps resources/list & resources/read
+  const resList = await client1.request("resources/list", {});
+  assert.equal(resList.result.resources[0].uri, "ui://gogoai-media/viewer.html");
+  assert.equal(resList.result.resources[0].mimeType, "text/html;profile=mcp-app");
+  const resRead = await client1.request("resources/read", { uri: "ui://gogoai-media/viewer.html" });
+  const viewerItem = resRead.result.contents[0];
+  assert.equal(viewerItem.mimeType, "text/html;profile=mcp-app");
+  assert.ok(viewerItem.text.includes("ui/initialize"));
+  assert.ok(viewerItem.text.includes("read_media_data_url"));
+  assert.ok(viewerItem.text.includes("ui/message"));
+  assert.ok(viewerItem.text.includes("移除背景"));
+  assert.ok(viewerItem.text.includes("标注"));
+  assert.ok(viewerItem.text.includes("添加评论"));
+  assert.ok(!viewerItem.text.includes("下载高清图"));
+  const scriptMatch = viewerItem.text.match(/<script>([\s\S]*)<\/script>/);
+  assert.ok(scriptMatch, "viewer HTML must contain an inline <script> tag");
+  new vm.Script(scriptMatch[1], { filename: "viewer-inline.js" });
 
   // Default list_models expanded classification
   const modelsRes = await client1.request("tools/call", { name: "list_models", arguments: { category: "all" } });
@@ -284,9 +313,35 @@ try {
   assert.equal(lastImageBody.output_format, "png");
   assert.equal(imgUrlData.auth_source, "codex:config.toml");
   assert.equal(imgUrlData.files[0].source, "url");
+  assert.equal("url" in imgUrlData.files[0], false);
+  assert.equal(imgUrlRes.result.structuredContent.files[0].path, imgUrlData.files[0].path);
   assert.ok(imgUrlData.view_hint);
   assert.equal(lastImageBody.seed, 42);
   assert.equal(fs.readFileSync(imgUrlData.files[0].path).equals(TINY_PNG), true);
+
+  // App-only read_media_data_url succeeds for generated file & rejects outside path
+  const readOkRes = await client1.request("tools/call", {
+    name: "read_media_data_url",
+    arguments: { path: imgUrlData.files[0].path },
+  });
+  assert.equal(readOkRes.result.isError, false);
+  assert.equal(
+    readOkRes.result.structuredContent.data_url,
+    `data:image/png;base64,${TINY_PNG.toString("base64")}`,
+  );
+  const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), "gogoai-outside-"));
+  const outsidePng = path.join(outsideDir, "secret.png");
+  fs.writeFileSync(outsidePng, TINY_PNG);
+  try {
+    const readDenyRes = await client1.request("tools/call", {
+      name: "read_media_data_url",
+      arguments: { path: outsidePng },
+    });
+    assert.equal(readDenyRes.result.isError, true);
+    assert.ok(readDenyRes.result.content[0].text.includes("Access denied"));
+  } finally {
+    fs.rmSync(outsideDir, { recursive: true, force: true });
+  }
 
   // output_format pass-through & HTTP 400 output_format fallback retry
   const imgFmtRes = await client1.request("tools/call", {
@@ -347,6 +402,8 @@ try {
   const editData = JSON.parse(editRes.result.content[0].text);
   assert.equal(editData.model, "gpt-image-2.5-sunburst");
   assert.equal(editData.output_format_sent, "png");
+  assert.equal("url" in editData.files[0], false);
+  assert.equal(editRes.result.structuredContent.files[0].path, editData.files[0].path);
   assert.ok(editData.view_hint);
   assert.equal(fs.readFileSync(editData.files[0].path).equals(TINY_PNG), true);
 
@@ -401,11 +458,14 @@ try {
     assert.ok(skillText.includes('Keep `output_format: "png"`'));
     assert.ok(!skillText.includes('Default `output_format`: `"webp"`'));
     assert.ok(!skillText.includes('Keep `output_format: "webp"`'));
+    assert.ok(skillText.includes("![Image]("));
+    assert.ok(skillText.includes("下载高清图"));
+    assert.ok(skillText.includes("Strictly forbidden"));
   } finally {
     fs.rmSync(skillHome, { recursive: true, force: true });
   }
 
-  console.log("ALL V1.2.3 SMOKE TESTS PASSED");
+  console.log("ALL V1.3.0 SMOKE TESTS PASSED");
 } finally {
   client1.close();
   client2.close();

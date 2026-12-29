@@ -26,9 +26,14 @@ Always route image and video requests through the `gogoai-media` MCP server (`ge
 - Do **not** call `view_image` by default after every generation.
 - Only call `view_image` when visual verification is genuinely needed (e.g., dense text/poster layout verification, debugging an edit defect, or when the user asks you to inspect/review the image).
 
-## 5. Direct Execution & Concise Output
+## 5. Direct Execution & Large Clean Preview
 - When the user's intent is clear, execute the generation/edit directly without extra confirmation turns.
-- Report the saved `local_path`, model used, file format/size, and remote `url` (if available).
+- **Large inline preview**: Place the Markdown image tag on **its own standalone first paragraph** using forward slashes in the local path, e.g.:
+  `![Image](C:/Users/Alice/Pictures/gogoai-media/example.png)`
+  (Never nest `![...](...)` inside bullet lists `-`, numbered lists, blockquotes, or code blocks, which shrink the thumbnail.)
+- Below the image, write **only one short metadata line** with the local path and model (e.g., ``已保存至 `C:/.../example.png`（模型：`gpt-image-2.6-flare`）``).
+- **Strictly forbidden**: NEVER output `"下载高清图"`, `"下载原图"`, `"Download HD"`, or any remote `http(s)://` download link.
+- Never call `read_media_data_url` (internal UI widget helper only).
 
 ## 6. Video Workflow (`generate_video` / `get_video_status`)
 - If no video model ID is given, call `list_models(category="video")` once to check available video models.

@@ -14,7 +14,40 @@ const DEFAULT_USER_AGENT = "OpenAI/Node 4.0";
 const DEFAULT_TIMEOUT_MS = 300_000;
 const DEFAULT_INLINE_MAX_BYTES = 262_144;
 const VIEW_HINT =
-  "Image saved locally. Share the local path/URL with the user; avoid reading multi-MB image bytes into context unless visual inspection is needed.";
+  "Image saved locally. Place a standalone Markdown image on its own paragraph (`![Image](<forward-slash-local-path>)`) at the start of your reply for a large preview, followed by one concise local-path line. NEVER output '下载高清图', download links, or remote URLs; do not call view_image unless visual inspection is needed.";
+
+const MAX_READ_MEDIA_BYTES = 25 * 1024 * 1024;
+const ALLOWED_READ_MEDIA_EXTS = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif"]);
+const recentMediaPaths = new Set();
+
+function rememberMediaPath(filePath) {
+  const resolved = path.resolve(filePath);
+  if (recentMediaPaths.has(resolved)) {
+    recentMediaPaths.delete(resolved);
+  }
+  recentMediaPaths.add(resolved);
+  while (recentMediaPaths.size > 500) {
+    const oldest = recentMediaPaths.values().next().value;
+    recentMediaPaths.delete(oldest);
+  }
+}
+
+function buildImageStructuredContent(tool, model, dir, files) {
+  return {
+    kind: "gogoai_media_image",
+    tool,
+    model,
+    output_dir: dir,
+    files: files.map((f) => ({
+      path: f.path,
+      posix_path: f.path.replace(/\\/g, "/"),
+      size_bytes: f.size_bytes,
+      mime_type: f.mime_type,
+      width: f.width,
+      height: f.height,
+    })),
+  };
+}
 
 // Check video patterns before image patterns so names like "grok-imagine-video" classify as video.
 const VIDEO_MODEL_PATTERNS = [
@@ -93,6 +126,8 @@ export function getConfig() {
   const returnInlineImage = String(process.env.GOGOAI_RETURN_INLINE_IMAGE || "false").toLowerCase() === "true";
   const inlineMaxRaw = Number(process.env.GOGOAI_INLINE_MAX_BYTES || DEFAULT_INLINE_MAX_BYTES);
   const inlineMaxBytes = Number.isFinite(inlineMaxRaw) && inlineMaxRaw > 0 ? Math.floor(inlineMaxRaw) : DEFAULT_INLINE_MAX_BYTES;
+  const includeRemoteUrl = String(process.env.GOGOAI_INCLUDE_REMOTE_URL || "false").toLowerCase() === "true";
+  const mcpAppUi = String(process.env.GOGOAI_MCP_APP_UI || "true").toLowerCase() !== "false";
 
   return {
     apiKey: creds.apiKey,
@@ -110,6 +145,8 @@ export function getConfig() {
     timeoutMs,
     returnInlineImage,
     inlineMaxBytes,
+    includeRemoteUrl,
+    mcpAppUi,
   };
 }
 
@@ -418,17 +455,22 @@ async function saveImageItems(items, cfg, { outputDir, filename, slug }) {
     const mimeType = extToMime(ext);
     const outPath = buildTargetPath(dir, filename, slug, i, items.length, ext);
     fs.writeFileSync(outPath, buffer);
+    rememberMediaPath(outPath);
 
-    files.push({
+    const fileEntry = {
       path: outPath,
+      posix_path: outPath.replace(/\\/g, "/"),
       size_bytes: buffer.length,
       mime_type: mimeType,
-      url: remoteUrl && !remoteUrl.startsWith("data:") ? remoteUrl : null,
       revised_prompt: item.revised_prompt || null,
       width: item.width || null,
       height: item.height || null,
       source: remoteUrl && !remoteUrl.startsWith("data:") ? "url" : "b64_json",
-    });
+    };
+    if (cfg.includeRemoteUrl) {
+      fileEntry.url = remoteUrl && !remoteUrl.startsWith("data:") ? remoteUrl : null;
+    }
+    files.push(fileEntry);
 
     if (cfg.returnInlineImage && buffer.length <= cfg.inlineMaxBytes) {
       inlineBlocks.push({
@@ -525,6 +567,7 @@ async function generateImageViaChat(cfg, { model, prompt, extraBody, outputDir, 
       view_hint: VIEW_HINT,
       files,
     },
+    structuredContent: buildImageStructuredContent("generate_image", model, dir, files),
     inlineBlocks,
   };
 }
@@ -636,6 +679,7 @@ export async function generateImage(args = {}) {
       view_hint: VIEW_HINT,
       files,
     },
+    structuredContent: buildImageStructuredContent("generate_image", model, dir, files),
     inlineBlocks,
   };
 }
@@ -783,7 +827,54 @@ export async function editImage(args = {}) {
       view_hint: VIEW_HINT,
       files,
     },
+    structuredContent: buildImageStructuredContent("edit_image", model, dir, files),
     inlineBlocks,
+  };
+}
+
+export async function readMediaDataUrl(args = {}) {
+  const rawPath = String(args.path || "").trim();
+  if (!rawPath) {
+    throw new Error("path is required.");
+  }
+  const cfg = getConfig();
+  const resolved = path.resolve(expandHome(rawPath));
+  const extLower = path.extname(resolved).toLowerCase();
+  if (!ALLOWED_READ_MEDIA_EXTS.has(extLower)) {
+    throw new Error("Access denied: unsupported media file extension.");
+  }
+
+  const allowedRoot = path.resolve(expandHome(cfg.outputDir));
+  const rel = path.relative(allowedRoot, resolved);
+  const insideOutputDir = rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
+  if (!recentMediaPaths.has(resolved) && !insideOutputDir) {
+    throw new Error("Access denied: path is outside gogoai-media output directory.");
+  }
+
+  if (!fs.existsSync(resolved)) {
+    throw new Error(`Image file not found: ${resolved}`);
+  }
+  const stat = fs.statSync(resolved);
+  if (!stat.isFile()) {
+    throw new Error("Access denied: path is not a regular file.");
+  }
+  if (stat.size > MAX_READ_MEDIA_BYTES) {
+    throw new Error(`Image exceeds maximum preview size (${MAX_READ_MEDIA_BYTES} bytes).`);
+  }
+
+  const buffer = fs.readFileSync(resolved);
+  const mimeType = extToMime(detectImageExt(buffer));
+  const dataUrl = `data:${mimeType};base64,${buffer.toString("base64")}`;
+  const payload = {
+    path: resolved,
+    mime_type: mimeType,
+    size_bytes: buffer.length,
+    data_url: dataUrl,
+  };
+  return {
+    data: payload,
+    structuredContent: payload,
+    inlineBlocks: [],
   };
 }
 

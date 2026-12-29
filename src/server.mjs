@@ -1,8 +1,9 @@
 import readline from "node:readline";
-import { editImage, generateImage, generateVideo, getVideoStatus, listModels } from "./media.mjs";
+import { editImage, generateImage, generateVideo, getConfig, getVideoStatus, listModels, readMediaDataUrl } from "./media.mjs";
+import { VIEWER_MIME_TYPE, VIEWER_RESOURCE_URI, getViewerHtml } from "./viewer-html.mjs";
 
 const SERVER_NAME = "gogoai-media-mcp";
-const SERVER_VERSION = "1.2.3";
+const SERVER_VERSION = "1.3.0";
 const SUPPORTED_PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
 const TOOLS = [
@@ -142,6 +143,47 @@ const TOOLS = [
   },
 ];
 
+const READ_MEDIA_TOOL = {
+  name: "read_media_data_url",
+  description: "Internal MCP App UI helper to load a generated local image as a data URL. Do not call from the model.",
+  annotations: { readOnlyHint: true },
+  _meta: {
+    ui: {
+      visibility: ["app"],
+    },
+  },
+  inputSchema: {
+    type: "object",
+    properties: {
+      path: { type: "string", description: "Local path returned by generate_image or edit_image." },
+    },
+    required: ["path"],
+  },
+};
+
+function getToolsList() {
+  const { mcpAppUi } = getConfig();
+  if (!mcpAppUi) {
+    return TOOLS;
+  }
+  const uiMeta = {
+    ui: {
+      resourceUri: VIEWER_RESOURCE_URI,
+      visibility: ["model", "app"],
+    },
+    "ui/resourceUri": VIEWER_RESOURCE_URI,
+    "openai/outputTemplate": VIEWER_RESOURCE_URI,
+  };
+  const enhanced = TOOLS.map((tool) => {
+    if (tool.name === "generate_image" || tool.name === "edit_image") {
+      return { ...tool, _meta: uiMeta };
+    }
+    return tool;
+  });
+  enhanced.push(READ_MEDIA_TOOL);
+  return enhanced;
+}
+
 function send(msg) {
   process.stdout.write(`${JSON.stringify(msg)}\n`);
 }
@@ -168,6 +210,8 @@ async function handleToolCall(name, args) {
       return await getVideoStatus(args);
     case "list_models":
       return await listModels(args);
+    case "read_media_data_url":
+      return await readMediaDataUrl(args);
     default: {
       const err = new Error(`Unknown tool: ${name}`);
       err.rpcCode = -32601;
@@ -197,6 +241,7 @@ async function handleMessage(msg) {
         protocolVersion,
         capabilities: {
           tools: {},
+          resources: {},
         },
         serverInfo: {
           name: SERVER_NAME,
@@ -212,7 +257,46 @@ async function handleMessage(msg) {
     }
 
     if (method === "tools/list") {
-      sendResult(msg.id, { tools: TOOLS });
+      sendResult(msg.id, { tools: getToolsList() });
+      return;
+    }
+
+    if (method === "resources/list") {
+      sendResult(msg.id, {
+        resources: [
+          {
+            uri: VIEWER_RESOURCE_URI,
+            name: "GoGoAI Media Viewer",
+            description: "Large inline image preview with zoom, annotation, comments, and background removal.",
+            mimeType: VIEWER_MIME_TYPE,
+            _meta: { ui: { prefersBorder: false } },
+          },
+        ],
+      });
+      return;
+    }
+
+    if (method === "resources/templates/list") {
+      sendResult(msg.id, { resourceTemplates: [] });
+      return;
+    }
+
+    if (method === "resources/read") {
+      const uri = msg.params?.uri;
+      if (uri !== VIEWER_RESOURCE_URI) {
+        sendError(msg.id, -32602, "Unknown resource URI");
+        return;
+      }
+      sendResult(msg.id, {
+        contents: [
+          {
+            uri: VIEWER_RESOURCE_URI,
+            mimeType: VIEWER_MIME_TYPE,
+            text: getViewerHtml(),
+            _meta: { ui: { prefersBorder: false } },
+          },
+        ],
+      });
       return;
     }
 
@@ -229,7 +313,11 @@ async function handleMessage(msg) {
           { type: "text", text: JSON.stringify(res.data, null, 2) },
           ...(res.inlineBlocks || []),
         ];
-        sendResult(msg.id, { content, isError: false });
+        const callResult = { content, isError: false };
+        if (res.structuredContent !== undefined) {
+          callResult.structuredContent = res.structuredContent;
+        }
+        sendResult(msg.id, callResult);
       } catch (toolErr) {
         if (toolErr?.rpcCode === -32601) {
           sendError(msg.id, -32601, toolErr.message);
