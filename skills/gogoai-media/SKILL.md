@@ -1,23 +1,24 @@
 ---
 name: gogoai-media
-description: Use the gogoai-media MCP tools for all image generation, image editing, illustration, poster/icon/photo creation, and video generation (生图、画图、绘制、配图、海报、修图、改图、图生图、生成视频). Never use Codex's built-in imagegen tool.
+description: Optional media generation and editing via gogoai-media MCP when the user explicitly asks for gogoai-media, a custom/third-party image model (such as gpt-image-2.6-flare, gpt-image-2.5-sunburst, Flux, Gemini Image, Seedream), or video generation (生成视频). Keep Codex's native built-in image generation as the default for ordinary image requests.
 ---
 
-# gogoai-media Fast Media Generation & Editing
+# gogoai-media Optional Media Generation & Editing
 
-Always route image and video requests through the `gogoai-media` MCP server (`generate_image`, `edit_image`, `generate_video`, `get_video_status`, `list_models`).
+## 1. When to Use `gogoai-media` vs Native Image Generation
+- **Default to Codex's native built-in image generation (`imagegen` / `image_gen`)** for ordinary image generation and image editing requests. Do **not** override or disable native image generation.
+- Use `gogoai-media` MCP tools (`generate_image`, `edit_image`, `generate_video`, `get_video_status`, `list_models`) **only when**:
+  - The user explicitly mentions `gogoai`, `gogoai-media`, or MCP image generation;
+  - The user asks for a specific custom or third-party model (e.g., `gpt-image-2.6-flare`, `gpt-image-2.5-sunburst`, `flux-*`, `gemini-*-image*`, `nano-banana*`, `doubao-seedream-*`, etc.);
+  - The user asks for video generation (`generate_video` / `get_video_status`) or listing gateway models (`list_models`).
 
-## 1. Mandatory Routing
-- **Always** call `gogoai-media` MCP tools for creating, modifying, or animating images/videos.
-- **Never** call Codex's built-in `imagegen` tool. Built-in `imagegen` forces slower `gpt-image-2` and injects multi-MB raw PNGs into conversation context, heavily slowing down subsequent turns.
-
-## 2. Fast Defaults for `generate_image`
-- Default `model`: `gpt-image-2.6-flare`. If the user explicitly specifies a model (e.g., `gpt-image-2.5-sunburst`, `gpt-image-2.6-sunburst`, `gemini-*-image*`, `flux-*`, etc.), pass that exact model instead.
+## 2. Defaults for `generate_image`
+- Default `model`: `gpt-image-2.6-flare`. If the user explicitly specifies a model, pass that exact model instead.
 - Default `output_format`: `"png"` (lossless image quality; the MCP server defaults to `"png"` and automatically retries without it if an upstream rejects it). Only use `"webp"` or `"jpeg"` if the user explicitly asks for that format.
 - Omit `response_format` (the MCP server defaults to `"url"` and saves files locally).
 - Do **not** call `list_models` before normal image generation unless the user asks what models exist or requests a video/non-default model whose exact ID is unknown.
 
-## 3. Fast Editing with `edit_image`
+## 3. Defaults for `edit_image`
 - Default `model`: `gpt-image-2.5-sunburst`. If the user explicitly specifies a model, pass that exact model instead.
 - Pass the local file path returned by the previous generation or edit in `image_paths`.
 - Keep `output_format: "png"` unless the user requests another format.
@@ -26,14 +27,12 @@ Always route image and video requests through the `gogoai-media` MCP server (`ge
 - Do **not** call `view_image` by default after every generation.
 - Only call `view_image` when visual verification is genuinely needed (e.g., dense text/poster layout verification, debugging an edit defect, or when the user asks you to inspect/review the image).
 
-## 5. Direct Execution & Large Clean Preview
+## 5. Large Clean Preview Output — No Download Links
 - When the user's intent is clear, execute the generation/edit directly without extra confirmation turns.
-- **Large inline preview**: Place the Markdown image tag on **its own standalone first paragraph** using forward slashes in the local path, e.g.:
+- **Large inline preview**: Place the Markdown image tag on **its own standalone first paragraph** using the forward-slash `posix_path` (with nothing else on that line, and never nested in bullet lists `-`, numbered lists, tables, blockquotes, or code blocks) so the preview renders as large as possible:
   `![Image](C:/Users/Alice/Pictures/gogoai-media/example.png)`
-  (Never nest `![...](...)` inside bullet lists `-`, numbered lists, blockquotes, or code blocks, which shrink the thumbnail.)
-- Below the image, write **only one short metadata line** with the local path and model (e.g., ``已保存至 `C:/.../example.png`（模型：`gpt-image-2.6-flare`）``).
+- Below the image, include only one brief saved path + model line (e.g., ``已保存至 `C:/.../example.png`（模型：`gpt-image-2.6-flare`）``).
 - **Strictly forbidden**: NEVER output `"下载高清图"`, `"下载原图"`, `"Download HD"`, or any remote `http(s)://` download link.
-- Never call `read_media_data_url` (internal UI widget helper only).
 
 ## 6. Video Workflow (`generate_video` / `get_video_status`)
 - If no video model ID is given, call `list_models(category="video")` once to check available video models.

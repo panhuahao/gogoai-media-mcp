@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { startStdioServer } from "../src/server.mjs";
 
-const VERSION = "1.3.0";
+const VERSION = "1.3.1";
 const args = process.argv.slice(2);
 
 if (args.includes("--version") || args.includes("-v")) {
@@ -55,7 +55,6 @@ if (args.includes("--help") || args.includes("-h")) {
       "  GOGOAI_VIDEO_ENDPOINT             Default video path (default: /videos)",
       "  GOGOAI_RETURN_INLINE_IMAGE        true | false (default: false)",
       "  GOGOAI_INCLUDE_REMOTE_URL         true | false (default: false)",
-      "  GOGOAI_MCP_APP_UI                 true | false (default: true)",
       "",
       "Usage:",
       "  gogoai-media-mcp                  Start MCP stdio server",

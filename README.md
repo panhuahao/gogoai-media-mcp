@@ -2,17 +2,16 @@
 
 零外部依赖的本地 **MCP（Model Context Protocol）** stdio 服务，适配 **Codex Desktop / Codex CLI / Claude Desktop / Cursor / Cherry Studio** 等桌面客户端，对接 `https://api.gogoai.asia/v1` 或任意 **OpenAI / sub2api 兼容网关**，统一支持 **生图、改图与视频生成**。
 
-## v1.3.0 核心亮点
+## v1.3.1 核心亮点
 
-1. **内置配套 Codex Skill（`skills/gogoai-media/SKILL.md`）+ `--install-skill` 一键安装**：强制将生图/改图/视频路由到 `gogoai-media` MCP 默认生图使用 `gpt-image-2.6-flare`、修图/改图使用 `gpt-image-2.5-sunburst`（用户指定模型时优先使用指定模型）+ `png`，防止 Codex Desktop 误调内置 `imagegen`（强制走更慢的 `gpt-image-2` 并把 4MB+ 裸 PNG 塞满上下文拖慢后续对话）。
+1. **默认保留 Codex 原生生图 + 可选配套 Skill（`skills/gogoai-media/SKILL.md`）**：Skill 不再声明优先使用 `gogoai-media` 或禁用内置 `imagegen`；普通生图/改图默认走 Codex 原生生图，仅在显式指定 `gogoai-media`、指定多模型（如 `gpt-image-2.6-flare` / `gpt-image-2.5-sunburst` / Flux / Gemini Image 等）或需要视频生成时按需调用本 MCP。
 2. **免重复填写 API Key 与 Base URL**：自动读取 Codex 的 `config.toml`（`experimental_bearer_token` / `api_key` / `http_headers.Authorization` / `env_key` / `base_url`）和 `auth.json`（`OPENAI_API_KEY`），装进 Codex 时**不用再填一遍 Key**。
 3. **分场景默认模型（生图 `gpt-image-2.6-flare` / 修图 `gpt-image-2.5-sunburst`），用户可随时指定其他模型**：
    - 图像模型：支持 `/v1/images/generations`（`gpt-image-*`、Flux、Imagen、Seedream、Grok Imagine、Ideogram、Recraft、Qwen-Image、CogView 等）与 `/v1/chat/completions` 自动识别（`gemini-*-image*`、`nano-banana*` 等），并支持 `extra_body` 透传厂商扩展参数。
    - 视频模型：内置 `generate_video` 与 `get_video_status`，原生兼容 `/v1/videos`（及 `/v1/videos/generations`）与 `/content` 下载（Sora、Veo、Kling、Wan、Seedance、Hailuo、Luma、Runway、Vidu、Grok Video 等）。
 4. **解决 Codex Desktop 内置 `imagegen` 不下载纯 URL、以及 4MB base64 拖慢对话的问题**：默认固定传 `"response_format": "url"`（响应约 `0.5 KB`），本地自动下载落盘，只向模型返回 **本地文件路径 + URL + 文件大小**。
-5. **清爽大图预览、无“下载高清图”干扰**：默认隐藏临时远程下载链接（`GOGOAI_INCLUDE_REMOTE_URL=false`），配套 Skill 强制独立段落渲染本地大图预览，不再输出冗余的“下载高清图”链接。
-6. **内置零依赖 MCP Apps 交互大图卡片（`ui://gogoai-media/viewer.html`）**：在支持 MCP Apps 的客户端（如 Codex Desktop 开启 `[features] enable_mcp_apps = true`）中，直接在对话流内渲染类 `imagegen` 全宽大图卡片，自带 **放大查看 / 画笔与框选标注 / 坐标打点评论并发送修改 / 一键移除背景**，且图片数据通过 `read_media_data_url` 按需读取，**不进模型上下文、不撑大 `session.jsonl`**。
-7. **零依赖、更稳的超时与体积控制**：纯 Node.js（`>=18`）标准库实现；默认超时 **`300s`**（避免大图改图超时），默认 `GOGOAI_IMAGE_OUTPUT_FORMAT = "png"`（也可设为 `"webp"` / `"jpeg"` / `"auto"`，上游不支持时自动去掉重试）。
+5. **清爽大图预览、无“下载高清图”字样**：默认隐藏临时远程下载链接（`GOGOAI_INCLUDE_REMOTE_URL=false`），配套 Skill 强制独立段落渲染本地大图预览，不再输出冗余的“下载高清图”链接。
+6. **零依赖、更稳的超时与体积控制**：纯 Node.js（`>=18`）标准库实现；默认超时 **`300s`**（避免大图改图超时），默认 `GOGOAI_IMAGE_OUTPUT_FORMAT = "png"`（也可设为 `"webp"` / `"jpeg"` / `"auto"`，上游不支持时自动去掉重试）。
 
 ---
 
@@ -35,7 +34,7 @@
 
 ---
 
-## 安装配套 Codex Skill（强烈推荐，防止误调内置 `imagegen`）
+## 安装配套 Codex Skill（可选）
 
 如果你已经装好了 MCP，只需要一条命令就能安装配套 Skill：
 
@@ -52,8 +51,8 @@ npx -y github:panhuahao/gogoai-media-mcp --install-skill
 - **macOS / Linux**：`~/.codex/skills/gogoai-media/SKILL.md`（若设置了 `CODEX_HOME`，则安装到 `$CODEX_HOME/skills/gogoai-media/SKILL.md`）
 
 Skill 生效内容：
-- 所有生图 / 改图 / 视频请求强制走 `gogoai-media` MCP，**禁止**调用内置 `imagegen`
-- 生图默认 `gpt-image-2.6-flare`、修图/改图默认 `gpt-image-2.5-sunburst`（用户指定时按指定模型调用）+ 默认 `output_format: "png"`（也可按需指定 `webp` / `jpeg`）
+- 默认保留 Codex 原生生图；仅在显式指定 `gogoai-media`、指定多模型或需要视频生成时按需调用本 MCP
+- 调用 `gogoai-media` 时：生图默认 `gpt-image-2.6-flare`、修图/改图默认 `gpt-image-2.5-sunburst`（用户指定时按指定模型调用）+ 默认 `output_format: "png"`（也可按需指定 `webp` / `jpeg`）
 - 正常生图不再多跑一轮 `list_models`，也不默认无谓调用 `view_image` 塞入大图
 - 独立段落输出本地大图预览（不嵌套列表以免缩略图变小），严禁输出“下载高清图”及远程下载链接
 
@@ -80,9 +79,6 @@ gogoai-media-mcp --install-skill
 追加以下配置即可（会自动读取你现有的 `model_provider` 与 Key）：
 
 ```toml
-[features]
-enable_mcp_apps = true
-
 [mcp_servers.gogoai-media]
 command = "gogoai-media-mcp"
 
@@ -90,8 +86,6 @@ command = "gogoai-media-mcp"
 GOGOAI_OUTPUT_DIR = "C:/Users/你的用户名/Pictures/gogoai-media"
 GOGOAI_IMAGE_OUTPUT_FORMAT = "png"
 ```
-
-> 提示：`[features] enable_mcp_apps = true` 用于在 Codex Desktop 中启用内置 MCP Apps 交互大图卡片（放大、框选/画笔标注、打点评论、一键移除背景）。
 
 > 备选快速方式（免全局安装）：将上面的 `command = "gogoai-media-mcp"` 改为：
 > ```toml
@@ -171,14 +165,13 @@ GOGOAI_IMAGE_OUTPUT_FORMAT = "png"
 | `GOGOAI_RETURN_INLINE_IMAGE` | `false` | 是否同时附带内联图片块（建议保持 `false` 节省上下文） |
 | `GOGOAI_INLINE_MAX_BYTES` | `262144` | 开启内联图片时的最大字节上限 |
 | `GOGOAI_INCLUDE_REMOTE_URL` | `false` | 是否在返回结果中包含临时远程 URL（默认隐藏，避免输出“下载高清图”链接） |
-| `GOGOAI_MCP_APP_UI` | `true` | 是否注册内置 MCP Apps 交互大图卡片（`ui://gogoai-media/viewer.html`）与 `read_media_data_url` |
 
 ---
 
 ## 常见问题
 
-- **在 Codex 里怎么避免仍调用内置 `imagegen`？**
-  运行 `gogoai-media-mcp --install-skill` 安装配套 Skill 并重启 Codex Desktop（最稳妥）；如需双保险，也可在 `~/.codex/AGENTS.md` 追加一句：`需要生图、改图或生成视频时，必须调用 gogoai-media MCP 工具，禁止使用内置 imagegen。`
+- **默认会使用 Codex 原生生图还是 `gogoai-media`？**
+  默认使用 Codex 原生生图（`imagegen`）。只有当你显式提到 `gogoai-media`、指定自定义/第三方模型（如 `gpt-image-2.6-flare`、`gpt-image-2.5-sunburst`、`flux-*`、`gemini-*-image*`）或生成视频时，才会按需调用本 MCP。
 - **为什么推荐 `npm i -g` 而不是 `npx`？**
   `npx -y github:...` 每次可能触发缓存校验或冷启动等待，且升级后容易命中旧缓存；全局安装后直接执行 `gogoai-media-mcp` 启动最快、版本也最可控。
 - **以后怎么启用视频生成？**
