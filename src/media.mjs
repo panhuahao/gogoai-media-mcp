@@ -7,6 +7,7 @@ const DEFAULT_BASE_URL = "https://api.gogoai.asia/v1";
 const DEFAULT_IMAGE_MODEL = "gpt-image-2.6-flare";
 const DEFAULT_EDIT_IMAGE_MODEL = "gpt-image-2.5-sunburst";
 const DEFAULT_IMAGE_RESPONSE_FORMAT = "url";
+const DEFAULT_IMAGE_OUTPUT_FORMAT = "png";
 const DEFAULT_VIDEO_MODEL = "sora-2";
 const DEFAULT_VIDEO_ENDPOINT = "/videos";
 const DEFAULT_USER_AGENT = "OpenAI/Node 4.0";
@@ -76,7 +77,11 @@ export function getConfig() {
   const imageResponseFormat = (process.env.GOGOAI_IMAGE_RESPONSE_FORMAT || DEFAULT_IMAGE_RESPONSE_FORMAT)
     .trim()
     .toLowerCase();
-  const imageOutputFormat = (process.env.GOGOAI_IMAGE_OUTPUT_FORMAT || "").trim().toLowerCase();
+  const rawImageOutputFormat = (process.env.GOGOAI_IMAGE_OUTPUT_FORMAT || DEFAULT_IMAGE_OUTPUT_FORMAT)
+    .trim()
+    .toLowerCase();
+  const imageOutputFormat =
+    rawImageOutputFormat === "auto" || rawImageOutputFormat === "none" ? "" : rawImageOutputFormat;
   const videoModel = (process.env.GOGOAI_VIDEO_MODEL || DEFAULT_VIDEO_MODEL).trim();
   let videoEndpoint = (process.env.GOGOAI_VIDEO_ENDPOINT || DEFAULT_VIDEO_ENDPOINT).trim();
   if (!videoEndpoint.startsWith("/")) {
@@ -471,6 +476,7 @@ export async function listModels(args = {}) {
     auth_source: cfg.authSource,
     default_image_model: cfg.imageModel,
     default_edit_image_model: cfg.editImageModel,
+    default_image_output_format: cfg.imageOutputFormat || null,
     default_video_model: cfg.videoModel,
   };
   if (category === "image") {
@@ -548,9 +554,15 @@ export async function generateImage(args = {}) {
     .toLowerCase();
 
   const payload = { model, prompt, n, size };
-  const requestedOutputFormat = String(args.output_format || cfg.imageOutputFormat || "")
+  const rawRequestedOutputFormat = String(
+    args.output_format !== undefined ? args.output_format : cfg.imageOutputFormat,
+  )
     .trim()
     .toLowerCase();
+  const requestedOutputFormat =
+    rawRequestedOutputFormat === "auto" || rawRequestedOutputFormat === "none"
+      ? ""
+      : rawRequestedOutputFormat;
   if (args.quality) payload.quality = String(args.quality).trim();
   if (args.background) payload.background = String(args.background).trim();
   if (requestedOutputFormat) payload.output_format = requestedOutputFormat;
@@ -667,9 +679,15 @@ export async function editImage(args = {}) {
   const requestedFormat = String(args.response_format || cfg.imageResponseFormat || "url")
     .trim()
     .toLowerCase();
-  const requestedOutputFormat = String(args.output_format || cfg.imageOutputFormat || "")
+  const rawRequestedOutputFormat = String(
+    args.output_format !== undefined ? args.output_format : cfg.imageOutputFormat,
+  )
     .trim()
     .toLowerCase();
+  const requestedOutputFormat =
+    rawRequestedOutputFormat === "auto" || rawRequestedOutputFormat === "none"
+      ? ""
+      : rawRequestedOutputFormat;
 
   const buildForm = async (includeFormat, includeOutputFormat) => {
     const form = new FormData();

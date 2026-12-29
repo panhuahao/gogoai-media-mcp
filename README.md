@@ -2,15 +2,15 @@
 
 零外部依赖的本地 **MCP（Model Context Protocol）** stdio 服务，适配 **Codex Desktop / Codex CLI / Claude Desktop / Cursor / Cherry Studio** 等桌面客户端，对接 `https://api.gogoai.asia/v1` 或任意 **OpenAI / sub2api 兼容网关**，统一支持 **生图、改图与视频生成**。
 
-## v1.2.2 核心亮点
+## v1.2.3 核心亮点
 
-1. **内置配套 Codex Skill（`skills/gogoai-media/SKILL.md`）+ `--install-skill` 一键安装**：强制将生图/改图/视频路由到 `gogoai-media` MCP 默认生图使用 `gpt-image-2.6-flare`、修图/改图使用 `gpt-image-2.5-sunburst`（用户指定模型时优先使用指定模型）+ `webp`，防止 Codex Desktop 误调内置 `imagegen`（强制走更慢的 `gpt-image-2` 并把 4MB+ 裸 PNG 塞满上下文拖慢后续对话）。
+1. **内置配套 Codex Skill（`skills/gogoai-media/SKILL.md`）+ `--install-skill` 一键安装**：强制将生图/改图/视频路由到 `gogoai-media` MCP 默认生图使用 `gpt-image-2.6-flare`、修图/改图使用 `gpt-image-2.5-sunburst`（用户指定模型时优先使用指定模型）+ `png`，防止 Codex Desktop 误调内置 `imagegen`（强制走更慢的 `gpt-image-2` 并把 4MB+ 裸 PNG 塞满上下文拖慢后续对话）。
 2. **免重复填写 API Key 与 Base URL**：自动读取 Codex 的 `config.toml`（`experimental_bearer_token` / `api_key` / `http_headers.Authorization` / `env_key` / `base_url`）和 `auth.json`（`OPENAI_API_KEY`），装进 Codex 时**不用再填一遍 Key**。
 3. **分场景默认模型（生图 `gpt-image-2.6-flare` / 修图 `gpt-image-2.5-sunburst`），用户可随时指定其他模型**：
    - 图像模型：支持 `/v1/images/generations`（`gpt-image-*`、Flux、Imagen、Seedream、Grok Imagine、Ideogram、Recraft、Qwen-Image、CogView 等）与 `/v1/chat/completions` 自动识别（`gemini-*-image*`、`nano-banana*` 等），并支持 `extra_body` 透传厂商扩展参数。
    - 视频模型：内置 `generate_video` 与 `get_video_status`，原生兼容 `/v1/videos`（及 `/v1/videos/generations`）与 `/content` 下载（Sora、Veo、Kling、Wan、Seedance、Hailuo、Luma、Runway、Vidu、Grok Video 等）。
 4. **解决 Codex Desktop 内置 `imagegen` 不下载纯 URL、以及 4MB base64 拖慢对话的问题**：默认固定传 `"response_format": "url"`（响应约 `0.5 KB`），本地自动下载落盘，只向模型返回 **本地文件路径 + URL + 文件大小**。
-5. **零依赖、更稳的超时与体积控制**：纯 Node.js（`>=18`）标准库实现；默认超时提升至 **`300s`**（避免大图改图超时），支持 `GOGOAI_IMAGE_OUTPUT_FORMAT = "webp"` / `"jpeg"`（上游不支持时自动去掉重试），返回结果自带 `view_hint` 减少无谓读入 4MB 原图。
+5. **零依赖、更稳的超时与体积控制**：纯 Node.js（`>=18`）标准库实现；默认超时提升至 **`300s`**（避免大图改图超时），默认 `GOGOAI_IMAGE_OUTPUT_FORMAT = "png"`（也可设为 `"webp"` / `"jpeg"` / `"auto"`，上游不支持时自动去掉重试），返回结果自带 `view_hint` 减少无谓读入 4MB 原图。
 
 ---
 
@@ -26,8 +26,8 @@
    - command = "gogoai-media-mcp"（如果全局命令不在 PATH，可退回 command = "npx", args = ["-y", "github:panhuahao/gogoai-media-mcp"]）
    - [mcp_servers.gogoai-media.env] 配置：
      GOGOAI_OUTPUT_DIR = "C:/Users/你的用户名/Pictures/gogoai-media"
-     GOGOAI_IMAGE_OUTPUT_FORMAT = "webp"
-   （API Key 和 base_url 会自动复用我 config.toml / auth.json 里已有的配置，默认生图为 gpt-image-2.6-flare，默认修图/改图为 gpt-image-2.5-sunburst，用户也可按需指定模型）；
+     GOGOAI_IMAGE_OUTPUT_FORMAT = "png"
+   （API Key 和 base_url 会自动复用我 config.toml / auth.json 里已有的配置，默认生图为 gpt-image-2.6-flare，默认修图/改图为 gpt-image-2.5-sunburst，默认输出格式为 png，用户也可按需指定模型或格式）；
 4. 保留我原有的其他配置不要覆盖，完成后执行 codex mcp list 与 gogoai-media-mcp --version 验证。
 ```
 
@@ -51,7 +51,7 @@ npx -y github:panhuahao/gogoai-media-mcp --install-skill
 
 Skill 生效内容：
 - 所有生图 / 改图 / 视频请求强制走 `gogoai-media` MCP，**禁止**调用内置 `imagegen`
-- 生图默认 `gpt-image-2.6-flare`、修图/改图默认 `gpt-image-2.5-sunburst`（用户指定时按指定模型调用）+ 默认 `output_format: "webp"`（体积约 `40–150 KB`，改图和看图都快得多）
+- 生图默认 `gpt-image-2.6-flare`、修图/改图默认 `gpt-image-2.5-sunburst`（用户指定时按指定模型调用）+ 默认 `output_format: "png"`（也可按需指定 `webp` / `jpeg`）
 - 正常生图不再多跑一轮 `list_models`，也不默认无谓调用 `view_image` 塞入大图
 
 安装完成后，**从系统托盘完全退出并重启 Codex Desktop**（或重启 Codex CLI）即可加载。
@@ -82,7 +82,7 @@ command = "gogoai-media-mcp"
 
 [mcp_servers.gogoai-media.env]
 GOGOAI_OUTPUT_DIR = "C:/Users/你的用户名/Pictures/gogoai-media"
-GOGOAI_IMAGE_OUTPUT_FORMAT = "webp"
+GOGOAI_IMAGE_OUTPUT_FORMAT = "png"
 ```
 
 > 备选快速方式（免全局安装）：将上面的 `command = "gogoai-media-mcp"` 改为：
@@ -112,7 +112,7 @@ GOGOAI_IMAGE_OUTPUT_FORMAT = "webp"
         "OPENAI_API_KEY": "sk-你的密钥",
         "OPENAI_BASE_URL": "https://api.gogoai.asia/v1",
         "GOGOAI_OUTPUT_DIR": "/path/to/save/media",
-        "GOGOAI_IMAGE_OUTPUT_FORMAT": "webp"
+        "GOGOAI_IMAGE_OUTPUT_FORMAT": "png"
       }
     }
   }
@@ -155,7 +155,7 @@ GOGOAI_IMAGE_OUTPUT_FORMAT = "webp"
 | `GOGOAI_IMAGE_MODEL` | `gpt-image-2.6-flare` | 默认生图模型（`generate_image`） |
 | `GOGOAI_EDIT_IMAGE_MODEL` | `gpt-image-2.5-sunburst` | 默认修图/改图模型（`edit_image`） |
 | `GOGOAI_IMAGE_RESPONSE_FORMAT` | `url` | `url`（推荐）/ `b64_json` / `auto`；上游 400 拒绝时自动去掉重试 |
-| `GOGOAI_IMAGE_OUTPUT_FORMAT` | 空 | 可选 `png` / `webp` / `jpeg`（推荐 `webp`，体积小且上游不支持时自动回退） |
+| `GOGOAI_IMAGE_OUTPUT_FORMAT` | `png` | 默认输出格式：`png` / `webp` / `jpeg` / `auto`（设为 `auto` 不传该参数；上游不支持时自动回退） |
 | `GOGOAI_VIDEO_MODEL` | `sora-2` | 默认视频模型 |
 | `GOGOAI_VIDEO_ENDPOINT` | `/videos` | 默认视频提交路径（404/405 自动回退 `/videos/generations`） |
 | `GOGOAI_USER_AGENT` | `OpenAI/Node 4.0` | 请求上游携带的 User-Agent |

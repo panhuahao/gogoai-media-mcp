@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { startStdioServer } from "../src/server.mjs";
 
-const VERSION = "1.2.2";
+const VERSION = "1.2.3";
 const args = process.argv.slice(2);
 
 if (args.includes("--version") || args.includes("-v")) {
@@ -49,7 +49,7 @@ if (args.includes("--help") || args.includes("-h")) {
       "  GOGOAI_IMAGE_MODEL                Default generate_image model (default: gpt-image-2.6-flare)",
       "  GOGOAI_EDIT_IMAGE_MODEL           Default edit_image model (default: gpt-image-2.5-sunburst)",
       "  GOGOAI_IMAGE_RESPONSE_FORMAT      url | b64_json | auto (default: url)",
-      "  GOGOAI_IMAGE_OUTPUT_FORMAT        Optional output format: png | webp | jpeg",
+      "  GOGOAI_IMAGE_OUTPUT_FORMAT        Default output format: png | webp | jpeg | auto (default: png)",
       "  GOGOAI_TIMEOUT_MS                 Request/download timeout in ms (default: 300000)",
       "  GOGOAI_VIDEO_MODEL                Default video model (default: sora-2)",
       "  GOGOAI_VIDEO_ENDPOINT             Default video path (default: /videos)",

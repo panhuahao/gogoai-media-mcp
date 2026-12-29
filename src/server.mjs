@@ -2,7 +2,7 @@ import readline from "node:readline";
 import { editImage, generateImage, generateVideo, getVideoStatus, listModels } from "./media.mjs";
 
 const SERVER_NAME = "gogoai-media-mcp";
-const SERVER_VERSION = "1.2.2";
+const SERVER_VERSION = "1.2.3";
 const SUPPORTED_PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
 const TOOLS = [
@@ -31,7 +31,11 @@ const TOOLS = [
         n: { type: "integer", minimum: 1, maximum: 4, description: "Number of images to generate (1-4).", default: 1 },
         quality: { type: "string", description: "Optional quality (e.g. auto, low, medium, high)." },
         background: { type: "string", description: "Optional background mode (e.g. transparent, opaque, auto)." },
-        output_format: { type: "string", description: "Optional output format (e.g. png, jpeg, webp)." },
+        output_format: {
+          type: "string",
+          enum: ["png", "webp", "jpeg", "auto"],
+          description: "Optional output format (defaults to GOGOAI_IMAGE_OUTPUT_FORMAT or png; also supports webp/jpeg, or auto to omit; auto-retries without it if upstream rejects).",
+        },
         response_format: {
           type: "string",
           enum: ["url", "b64_json", "auto"],
@@ -69,8 +73,8 @@ const TOOLS = [
         background: { type: "string", description: "Optional background mode." },
         output_format: {
           type: "string",
-          enum: ["png", "webp", "jpeg"],
-          description: "Optional output format (webp/jpeg produce much smaller files; auto-retries without it if upstream rejects).",
+          enum: ["png", "webp", "jpeg", "auto"],
+          description: "Optional output format (defaults to GOGOAI_IMAGE_OUTPUT_FORMAT or png; also supports webp/jpeg, or auto to omit; auto-retries without it if upstream rejects).",
         },
         response_format: { type: "string", enum: ["url", "b64_json", "auto"] },
         filename: { type: "string", description: "Optional output filename stem or name." },
