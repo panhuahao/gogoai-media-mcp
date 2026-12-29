@@ -1,9 +1,10 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { resolveCodexCredentials } from "./codex-config.mjs";
 
 const DEFAULT_BASE_URL = "https://api.gogoai.asia/v1";
-const DEFAULT_IMAGE_MODEL = "gpt-image-2.6";
+const DEFAULT_IMAGE_MODEL = "gpt-image-2.5-sunburst";
 const DEFAULT_IMAGE_RESPONSE_FORMAT = "url";
 const DEFAULT_VIDEO_MODEL = "sora-2";
 const DEFAULT_VIDEO_ENDPOINT = "/videos";
@@ -11,14 +12,57 @@ const DEFAULT_USER_AGENT = "OpenAI/Node 4.0";
 const DEFAULT_TIMEOUT_MS = 180_000;
 const DEFAULT_INLINE_MAX_BYTES = 262_144;
 
-const IMAGE_MODEL_PATTERNS = ["image", "dall-e", "flux", "imagen", "midjourney", "cogview", "ideogram"];
-const VIDEO_MODEL_PATTERNS = ["video", "sora", "veo", "kling", "wan", "seedance", "luma", "hailuo", "runway", "cogvideo", "vidu", "hunyuan-video"];
+// Check video patterns before image patterns so names like "grok-imagine-video" classify as video.
+const VIDEO_MODEL_PATTERNS = [
+  "video",
+  "sora",
+  "veo",
+  "kling",
+  "wan",
+  "seedance",
+  "luma",
+  "dream-machine",
+  "hailuo",
+  "runway",
+  "gen-3",
+  "gen-4",
+  "vidu",
+  "pika",
+  "cogvideo",
+  "hunyuan-video",
+  "grok-imagine-video",
+  "pixverse",
+  "jimeng-video",
+];
+
+const IMAGE_MODEL_PATTERNS = [
+  "gpt-image",
+  "image",
+  "dall-e",
+  "flux",
+  "imagen",
+  "nano-banana",
+  "grok-imagine",
+  "midjourney",
+  "mj-",
+  "mj_",
+  "ideogram",
+  "recraft",
+  "qwen-image",
+  "cogview",
+  "kolors",
+  "seedream",
+  "jimeng",
+  "wanx",
+  "sd3",
+  "sdxl",
+  "stable-diffusion",
+  "hidream",
+  "bagel",
+];
 
 export function getConfig() {
-  const apiKey = (process.env.OPENAI_API_KEY || process.env.GOGOAI_API_KEY || "").trim();
-  const baseUrl = (process.env.OPENAI_BASE_URL || process.env.GOGOAI_BASE_URL || DEFAULT_BASE_URL)
-    .trim()
-    .replace(/\/+$/, "");
+  const creds = resolveCodexCredentials(DEFAULT_BASE_URL);
   const outputDir = (
     process.env.GOGOAI_OUTPUT_DIR ||
     process.env.DOWNLOAD_DIR ||
@@ -41,8 +85,10 @@ export function getConfig() {
   const inlineMaxBytes = Number.isFinite(inlineMaxRaw) && inlineMaxRaw > 0 ? Math.floor(inlineMaxRaw) : DEFAULT_INLINE_MAX_BYTES;
 
   return {
-    apiKey,
-    baseUrl,
+    apiKey: creds.apiKey,
+    authSource: creds.keySource,
+    baseUrl: creds.baseUrl,
+    baseUrlSource: creds.baseUrlSource,
     outputDir,
     imageModel,
     imageResponseFormat,
@@ -57,7 +103,9 @@ export function getConfig() {
 
 function requireApiKey(cfg) {
   if (!cfg.apiKey) {
-    throw new Error("Missing API key. Set OPENAI_API_KEY (or GOGOAI_API_KEY) in MCP server env.");
+    throw new Error(
+      "Missing API key. Set OPENAI_API_KEY (or GOGOAI_API_KEY), or configure experimental_bearer_token/api_key/env_key in ~/.codex/config.toml (or ~/.codex/auth.json).",
+    );
   }
 }
 
@@ -226,6 +274,101 @@ function classifyModel(id) {
   return "other";
 }
 
+function isChatImageModel(model) {
+  const low = String(model || "").toLowerCase();
+  return (low.includes("gemini") && low.includes("image")) || low.includes("nano-banana");
+}
+
+function extractImageItemsFromResponse(resp) {
+  if (Array.isArray(resp?.data)) return resp.data;
+  if (Array.isArray(resp?.images)) return resp.images;
+  return [];
+}
+
+function extractMediaFromChatResponse(resp) {
+  const items = [];
+  const choices = Array.isArray(resp?.choices) ? resp.choices : [];
+  for (const ch of choices) {
+    const msg = ch?.message;
+    if (!msg) continue;
+
+    // OpenRouter / Gemini-style msg.images array
+    if (Array.isArray(msg.images)) {
+      for (const img of msg.images) {
+        const u = img?.image_url?.url || img?.url;
+        if (typeof u === "string" && u.trim()) {
+          items.push(parseImageRefToItem(u.trim()));
+        }
+      }
+    }
+
+    if (Array.isArray(msg.content)) {
+      for (const part of msg.content) {
+        if (part?.type === "image_url") {
+          const u = part?.image_url?.url || part?.url;
+          if (typeof u === "string" && u.trim()) {
+            items.push(parseImageRefToItem(u.trim()));
+          }
+        } else if (part?.type === "text" && typeof part.text === "string") {
+          items.push(...extractMediaFromText(part.text));
+        }
+      }
+    } else if (typeof msg.content === "string") {
+      items.push(...extractMediaFromText(msg.content));
+    }
+  }
+  return items;
+}
+
+function parseImageRefToItem(ref) {
+  const dataMatch = /^data:image\/([a-zA-Z0-9.+-]+);base64,(.+)$/s.exec(ref);
+  if (dataMatch) {
+    return { b64_json: dataMatch[2].replace(/\s+/g, ""), mime_type: `image/${dataMatch[1]}` };
+  }
+  return { url: ref };
+}
+
+function extractMediaFromText(text) {
+  const items = [];
+  const seen = new Set();
+
+  // Data URLs inside markdown or raw text
+  const dataRe = /data:image\/([a-zA-Z0-9.+-]+);base64,([A-Za-z0-9+/=\r\n]+)/g;
+  let m;
+  while ((m = dataRe.exec(text)) !== null) {
+    const b64 = m[2].replace(/\s+/g, "");
+    const key = `b64:${b64.slice(0, 64)}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      items.push({ b64_json: b64, mime_type: `image/${m[1]}` });
+    }
+  }
+
+  // Markdown image URLs: ![alt](https://...)
+  const mdRe = /!\[[^\]]*\]\((https?:\/\/[^\s)]+)\)/g;
+  while ((m = mdRe.exec(text)) !== null) {
+    const u = m[1];
+    if (!seen.has(u)) {
+      seen.add(u);
+      items.push({ url: u });
+    }
+  }
+
+  // Bare image URLs if no markdown match found
+  if (items.length === 0) {
+    const urlRe = /(https?:\/\/[^\s"'<>)]+\.(?:png|jpe?g|webp|gif)(?:\?[^\s"'<>)]*)?)/gi;
+    while ((m = urlRe.exec(text)) !== null) {
+      const u = m[1];
+      if (!seen.has(u)) {
+        seen.add(u);
+        items.push({ url: u });
+      }
+    }
+  }
+
+  return items;
+}
+
 async function saveImageItems(items, cfg, { outputDir, filename, slug }) {
   const dir = resolveOutputDir(outputDir, cfg.outputDir);
   const files = [];
@@ -235,10 +378,16 @@ async function saveImageItems(items, cfg, { outputDir, filename, slug }) {
     const item = items[i] || {};
     let buffer = null;
     let contentType = "";
-    const remoteUrl = typeof item.url === "string" && item.url.trim() ? item.url.trim() : null;
-    const b64 = typeof item.b64_json === "string" && item.b64_json.trim() ? item.b64_json.trim() : null;
+    const remoteUrlRaw = item.url || item.image_url || item.download_url;
+    const b64Raw = item.b64_json || item.base64 || item.image_base64;
+    const remoteUrl = typeof remoteUrlRaw === "string" && remoteUrlRaw.trim() ? remoteUrlRaw.trim() : null;
+    const b64 = typeof b64Raw === "string" && b64Raw.trim() ? b64Raw.trim() : null;
 
-    if (remoteUrl) {
+    if (remoteUrl && remoteUrl.startsWith("data:image/")) {
+      const parsed = parseImageRefToItem(remoteUrl);
+      buffer = Buffer.from(parsed.b64_json, "base64");
+      contentType = parsed.mime_type || "";
+    } else if (remoteUrl) {
       const dl = await downloadToBuffer(
         remoteUrl,
         { "User-Agent": cfg.userAgent },
@@ -262,11 +411,11 @@ async function saveImageItems(items, cfg, { outputDir, filename, slug }) {
       path: outPath,
       size_bytes: buffer.length,
       mime_type: mimeType,
-      url: remoteUrl,
+      url: remoteUrl && !remoteUrl.startsWith("data:") ? remoteUrl : null,
       revised_prompt: item.revised_prompt || null,
       width: item.width || null,
       height: item.height || null,
-      source: remoteUrl ? "url" : "b64_json",
+      source: remoteUrl && !remoteUrl.startsWith("data:") ? "url" : "b64_json",
     });
 
     if (cfg.returnInlineImage && buffer.length <= cfg.inlineMaxBytes) {
@@ -279,6 +428,14 @@ async function saveImageItems(items, cfg, { outputDir, filename, slug }) {
   }
 
   return { dir, files, inlineBlocks };
+}
+
+function mergeExtraBody(target, extraBody) {
+  if (extraBody && typeof extraBody === "object" && !Array.isArray(extraBody)) {
+    for (const [k, v] of Object.entries(extraBody)) {
+      if (v !== undefined) target[k] = v;
+    }
+  }
 }
 
 export async function listModels(args = {}) {
@@ -294,15 +451,20 @@ export async function listModels(args = {}) {
     const id = typeof m === "string" ? m : m?.id;
     if (!id) continue;
     const cat = classifyModel(id);
-    if (cat === "image") image.push(id);
-    else if (cat === "video") video.push(id);
+    if (cat === "video") video.push(id);
+    else if (cat === "image") image.push(id);
     else other.push(id);
   }
   image.sort();
   video.sort();
   other.sort();
 
-  const result = { base_url: cfg.baseUrl };
+  const result = {
+    base_url: cfg.baseUrl,
+    auth_source: cfg.authSource,
+    default_image_model: cfg.imageModel,
+    default_video_model: cfg.videoModel,
+  };
   if (category === "image") {
     result.image_models = image;
   } else if (category === "video") {
@@ -320,12 +482,56 @@ export async function listModels(args = {}) {
   };
 }
 
+async function generateImageViaChat(cfg, { model, prompt, extraBody, outputDir, filename }) {
+  const t0 = Date.now();
+  const payload = {
+    model,
+    messages: [{ role: "user", content: prompt }],
+    stream: false,
+  };
+  mergeExtraBody(payload, extraBody);
+  const resp = await apiJsonRequest(cfg, "POST", "/chat/completions", payload);
+  const items = extractMediaFromChatResponse(resp);
+  if (items.length === 0) {
+    throw new Error("Chat completions response did not contain any image URL or base64 data.");
+  }
+  const { dir, files, inlineBlocks } = await saveImageItems(items, cfg, {
+    outputDir,
+    filename,
+    slug: prompt,
+  });
+  return {
+    data: {
+      model,
+      api_mode_used: "chat",
+      base_url: cfg.baseUrl,
+      auth_source: cfg.authSource,
+      elapsed_ms: Date.now() - t0,
+      output_dir: dir,
+      files,
+    },
+    inlineBlocks,
+  };
+}
+
 export async function generateImage(args = {}) {
   const cfg = getConfig();
   const prompt = String(args.prompt || "").trim();
   if (!prompt) throw new Error("prompt is required.");
 
   const model = String(args.model || cfg.imageModel).trim();
+  const apiMode = String(args.api_mode || "auto").trim().toLowerCase();
+
+  if (apiMode === "chat" || (apiMode === "auto" && isChatImageModel(model))) {
+    return await generateImageViaChat(cfg, {
+      model,
+      prompt,
+      extraBody: args.extra_body,
+      outputDir: args.output_dir,
+      filename: args.filename,
+    });
+  }
+
   const n = Math.max(1, Math.min(4, Number(args.n || 1)));
   const size = args.size ? String(args.size).trim() : "1024x1024";
   const requestedFormat = String(args.response_format || cfg.imageResponseFormat || "url")
@@ -336,29 +542,43 @@ export async function generateImage(args = {}) {
   if (args.quality) payload.quality = String(args.quality).trim();
   if (args.background) payload.background = String(args.background).trim();
   if (args.output_format) payload.output_format = String(args.output_format).trim();
+  if (args.aspect_ratio) payload.aspect_ratio = String(args.aspect_ratio).trim();
+  if (args.style) payload.style = String(args.style).trim();
   if (requestedFormat && requestedFormat !== "auto") {
     payload.response_format = requestedFormat;
   }
+  mergeExtraBody(payload, args.extra_body);
 
   const t0 = Date.now();
   let resp;
   try {
     resp = await apiJsonRequest(cfg, "POST", "/images/generations", payload);
   } catch (err) {
-    // Graceful retry once if upstream rejects response_format parameter
-    if (
-      err.status === 400 &&
-      payload.response_format === "url" &&
-      /response_format/i.test(String(err.message || ""))
-    ) {
+    const msg = String(err.message || "");
+    if (err.status === 400 && payload.response_format === "url" && /response_format/i.test(msg)) {
       delete payload.response_format;
+      resp = await apiJsonRequest(cfg, "POST", "/images/generations", payload);
+    } else if (
+      apiMode === "auto" &&
+      (err.status === 400 || err.status === 404) &&
+      /chat.?completions|not supported on.*images|unsupported.*endpoint/i.test(msg)
+    ) {
+      return await generateImageViaChat(cfg, {
+        model,
+        prompt,
+        extraBody: args.extra_body,
+        outputDir: args.output_dir,
+        filename: args.filename,
+      });
+    } else if (err.status === 400 && /size/i.test(msg) && payload.size) {
+      delete payload.size;
       resp = await apiJsonRequest(cfg, "POST", "/images/generations", payload);
     } else {
       throw err;
     }
   }
 
-  const items = Array.isArray(resp?.data) ? resp.data : [];
+  const items = extractImageItemsFromResponse(resp);
   if (items.length === 0) {
     throw new Error("Gateway returned an empty image list (data[]).");
   }
@@ -372,7 +592,10 @@ export async function generateImage(args = {}) {
   return {
     data: {
       model,
-      size,
+      api_mode_used: "images",
+      base_url: cfg.baseUrl,
+      auth_source: cfg.authSource,
+      size: payload.size || null,
       response_format_sent: payload.response_format || "omitted",
       elapsed_ms: Date.now() - t0,
       output_dir: dir,
@@ -474,18 +697,14 @@ export async function editImage(args = {}) {
   try {
     resp = await doPost(await buildForm(true));
   } catch (err) {
-    if (
-      err.status === 400 &&
-      requestedFormat === "url" &&
-      /response_format/i.test(String(err.message || ""))
-    ) {
+    if (err.status === 400 && requestedFormat === "url" && /response_format/i.test(String(err.message || ""))) {
       resp = await doPost(await buildForm(false));
     } else {
       throw err;
     }
   }
 
-  const items = Array.isArray(resp?.data) ? resp.data : [];
+  const items = extractImageItemsFromResponse(resp);
   if (items.length === 0) {
     throw new Error("Gateway returned an empty edited image list (data[]).");
   }
@@ -499,12 +718,32 @@ export async function editImage(args = {}) {
   return {
     data: {
       model,
+      base_url: cfg.baseUrl,
+      auth_source: cfg.authSource,
       elapsed_ms: Date.now() - t0,
       output_dir: dir,
       files,
     },
     inlineBlocks,
   };
+}
+
+function extractVideoId(obj) {
+  const candidates = [
+    obj?.id,
+    obj?.task_id,
+    obj?.job_id,
+    obj?.request_id,
+    obj?.data?.id,
+    obj?.data?.task_id,
+    obj?.data?.job_id,
+  ];
+  for (const c of candidates) {
+    if (c !== undefined && c !== null && String(c).trim()) {
+      return String(c).trim();
+    }
+  }
+  return "";
 }
 
 function extractVideoUrl(obj) {
@@ -516,8 +755,12 @@ function extractVideoUrl(obj) {
     obj.output?.url,
     obj.output?.video_url,
     obj.video?.url,
-    Array.isArray(obj.data) ? obj.data[0]?.url : null,
-    Array.isArray(obj.outputs) ? obj.outputs[0]?.url : null,
+    obj.data?.url,
+    obj.data?.video_url,
+    obj.result?.url,
+    obj.result?.video_url,
+    Array.isArray(obj.data) ? obj.data[0]?.url || obj.data[0]?.video_url : null,
+    Array.isArray(obj.outputs) ? obj.outputs[0]?.url || obj.outputs[0]?.video_url : null,
   ];
   for (const c of candidates) {
     if (typeof c === "string" && /^https?:\/\//i.test(c.trim())) {
@@ -576,10 +819,12 @@ export async function getVideoStatus(args = {}) {
   const result = {
     video_id: videoId,
     status: status || "unknown",
-    progress: data?.progress ?? null,
-    model: data?.model ?? null,
+    progress: data?.progress ?? data?.data?.progress ?? null,
+    model: data?.model ?? data?.data?.model ?? null,
     video_url: videoUrl,
     error: data?.error || null,
+    base_url: cfg.baseUrl,
+    auth_source: cfg.authSource,
   };
 
   if (shouldDownload && (isTerminalSuccess(status) || videoUrl)) {
@@ -587,7 +832,6 @@ export async function getVideoStatus(args = {}) {
     if (videoUrl) {
       dl = await downloadToBuffer(videoUrl, { "User-Agent": cfg.userAgent }, cfg.timeoutMs);
     } else {
-      // OpenAI / sub2api Videos API content endpoint
       const contentUrl = `${cfg.baseUrl}/videos/${encodeURIComponent(videoId)}/content`;
       dl = await downloadToBuffer(
         contentUrl,
@@ -598,12 +842,11 @@ export async function getVideoStatus(args = {}) {
         cfg.timeoutMs,
       );
     }
-    const saved = await saveVideoBuffer(dl.buffer, dl.contentType, cfg, {
+    result.file = await saveVideoBuffer(dl.buffer, dl.contentType, cfg, {
       outputDir: args.output_dir,
       filename: args.filename,
       slug: `video-${videoId}`,
     });
-    result.file = saved;
   }
 
   return { data: result, inlineBlocks: [] };
@@ -637,6 +880,7 @@ export async function generateVideo(args = {}) {
       payload.image_url = `data:${extToMime(ext)};base64,${buf.toString("base64")}`;
     }
   }
+  mergeExtraBody(payload, args.extra_body);
 
   const t0 = Date.now();
   let endpointUsed = cfg.videoEndpoint;
@@ -652,9 +896,8 @@ export async function generateVideo(args = {}) {
     }
   }
 
-  // Immediate URL returned (synchronous video gateway)
   const directUrl = extractVideoUrl(resp);
-  const videoId = String(resp?.id || resp?.task_id || resp?.request_id || resp?.data?.id || "").trim();
+  const videoId = extractVideoId(resp);
   const status = extractVideoStatus(resp);
 
   if (directUrl) {
@@ -669,6 +912,8 @@ export async function generateVideo(args = {}) {
         video_id: videoId || null,
         model,
         endpoint: endpointUsed,
+        base_url: cfg.baseUrl,
+        auth_source: cfg.authSource,
         status: status || "completed",
         elapsed_ms: Date.now() - t0,
         video_url: directUrl,
@@ -683,6 +928,8 @@ export async function generateVideo(args = {}) {
       data: {
         model,
         endpoint: endpointUsed,
+        base_url: cfg.baseUrl,
+        auth_source: cfg.authSource,
         elapsed_ms: Date.now() - t0,
         raw: resp,
       },
@@ -690,13 +937,14 @@ export async function generateVideo(args = {}) {
     };
   }
 
-  const wait = Boolean(args.wait);
-  if (!wait) {
+  if (!args.wait) {
     return {
       data: {
         video_id: videoId,
         model,
         endpoint: endpointUsed,
+        base_url: cfg.baseUrl,
+        auth_source: cfg.authSource,
         status: status || "queued",
         elapsed_ms: Date.now() - t0,
         hint: "Use get_video_status with this video_id to poll and auto-download when completed.",
@@ -733,6 +981,8 @@ export async function generateVideo(args = {}) {
       video_id: videoId,
       model,
       endpoint: endpointUsed,
+      base_url: cfg.baseUrl,
+      auth_source: cfg.authSource,
       status: "timeout_waiting",
       elapsed_ms: Date.now() - t0,
       hint: "Job is still running upstream. Call get_video_status later to download.",

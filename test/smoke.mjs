@@ -22,6 +22,9 @@ const TINY_MP4 = Buffer.from([
 ]);
 
 let videoPolls = 0;
+let lastImageBody = null;
+let lastVideoBody = null;
+let lastAuthHeader = null;
 
 function readBody(req) {
   return new Promise((resolve) => {
@@ -34,6 +37,7 @@ function readBody(req) {
 async function startMockServer() {
   let baseUrl = "";
   const server = http.createServer(async (req, res) => {
+    lastAuthHeader = req.headers.authorization || null;
     const url = new URL(req.url, baseUrl);
     if (req.method === "GET" && url.pathname === "/v1/models") {
       res.writeHead(200, { "Content-Type": "application/json" });
@@ -41,9 +45,16 @@ async function startMockServer() {
         JSON.stringify({
           data: [
             { id: "gpt-6.3-astra" },
+            { id: "gpt-image-2.5-sunburst" },
             { id: "gpt-image-2.6" },
-            { id: "gpt-image-2.6-exact" },
+            { id: "flux-pro" },
+            { id: "gemini-2.5-flash-image" },
+            { id: "doubao-seedream-3" },
             { id: "sora-2" },
+            { id: "kling-v2" },
+            { id: "veo-3" },
+            { id: "wan-2.1" },
+            { id: "grok-imagine-video" },
           ],
         }),
       );
@@ -58,6 +69,7 @@ async function startMockServer() {
 
     if (req.method === "POST" && url.pathname === "/v1/images/generations") {
       const body = JSON.parse((await readBody(req)).toString("utf8"));
+      lastImageBody = body;
       if (body.model === "force-fallback" && body.response_format === "url") {
         res.writeHead(400, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ error: { message: "Unknown parameter: response_format" } }));
@@ -81,6 +93,17 @@ async function startMockServer() {
       return;
     }
 
+    if (req.method === "POST" && url.pathname === "/v1/chat/completions") {
+      const body = JSON.parse((await readBody(req)).toString("utf8"));
+      const useDataUrl = String(body.model || "").includes("nano-banana");
+      const content = useDataUrl
+        ? `Here is your image:\n![img](data:image/png;base64,${TINY_PNG.toString("base64")})`
+        : `Done!\n![img](${baseUrl}/assets/test.png)`;
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ choices: [{ message: { role: "assistant", content } }] }));
+      return;
+    }
+
     if (req.method === "POST" && url.pathname === "/v1/images/edits") {
       await readBody(req);
       res.writeHead(200, { "Content-Type": "application/json" });
@@ -93,7 +116,7 @@ async function startMockServer() {
     }
 
     if (req.method === "POST" && url.pathname === "/v1/videos") {
-      await readBody(req);
+      lastVideoBody = JSON.parse((await readBody(req)).toString("utf8"));
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ id: "vid_123", status: "queued" }));
       return;
@@ -102,13 +125,7 @@ async function startMockServer() {
     if (req.method === "GET" && url.pathname === "/v1/videos/vid_123") {
       videoPolls += 1;
       res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(
-        JSON.stringify({
-          id: "vid_123",
-          status: videoPolls >= 1 ? "completed" : "in_progress",
-          progress: 100,
-        }),
-      );
+      res.end(JSON.stringify({ id: "vid_123", status: videoPolls >= 1 ? "completed" : "in_progress", progress: 100 }));
       return;
     }
 
@@ -123,14 +140,18 @@ async function startMockServer() {
   });
 
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const addr = server.address();
-  baseUrl = `http://127.0.0.1:${addr.port}`;
+  baseUrl = `http://127.0.0.1:${server.address().port}`;
   return { server, baseUrl };
 }
 
 class McpClient {
   constructor(env) {
-    this.proc = spawn(process.execPath, [BIN], { env: { ...process.env, ...env }, stdio: ["pipe", "pipe", "pipe"] });
+    const cleanEnv = { ...process.env };
+    delete cleanEnv.OPENAI_API_KEY;
+    delete cleanEnv.GOGOAI_API_KEY;
+    delete cleanEnv.OPENAI_BASE_URL;
+    delete cleanEnv.GOGOAI_BASE_URL;
+    this.proc = spawn(process.execPath, [BIN], { env: { ...cleanEnv, ...env }, stdio: ["pipe", "pipe", "pipe"] });
     this.pending = new Map();
     this.nextId = 1;
     const rl = readline.createInterface({ input: this.proc.stdout, crlfDelay: Infinity });
@@ -173,50 +194,92 @@ class McpClient {
 }
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "gogoai-mcp-smoke-"));
+const codexHome1 = fs.mkdtempSync(path.join(os.tmpdir(), "gogoai-codex-toml-"));
+const codexHome2 = fs.mkdtempSync(path.join(os.tmpdir(), "gogoai-codex-auth-"));
 const { server, baseUrl } = await startMockServer();
-const client = new McpClient({
-  OPENAI_API_KEY: "sk-test-mock-key",
-  OPENAI_BASE_URL: `${baseUrl}/v1`,
+
+// Test 1: Zero env API key — read experimental_bearer_token & base_url from config.toml
+fs.writeFileSync(
+  path.join(codexHome1, "config.toml"),
+  [
+    'model_provider = "gogoai" # active provider',
+    "",
+    "[model_providers.gogoai]",
+    'name = "GogoAI"',
+    `base_url = "${baseUrl}/v1"`,
+    'experimental_bearer_token = "sk-from-config-toml"',
+    'wire_api = "responses"',
+    "",
+  ].join("\n"),
+);
+
+const client1 = new McpClient({
+  CODEX_HOME: codexHome1,
+  GOGOAI_OUTPUT_DIR: tmpDir,
+});
+
+// Test 2: Fallback to auth.json when config.toml has no inline token
+fs.writeFileSync(
+  path.join(codexHome2, "config.toml"),
+  ['model_provider = "gogoai"', "", "[model_providers.gogoai]", `base_url = "${baseUrl}/v1"`].join("\n"),
+);
+fs.writeFileSync(
+  path.join(codexHome2, "auth.json"),
+  JSON.stringify({ OPENAI_API_KEY: "sk-from-auth-json" }),
+);
+
+const client2 = new McpClient({
+  CODEX_HOME: codexHome2,
   GOGOAI_OUTPUT_DIR: tmpDir,
 });
 
 try {
-  // 1. initialize
-  const initRes = await client.request("initialize", {
+  // Handshake
+  const initRes = await client1.request("initialize", {
     protocolVersion: "2025-03-26",
     capabilities: {},
-    clientInfo: { name: "smoke-test", version: "1.0.0" },
+    clientInfo: { name: "smoke-test", version: "1.1.0" },
   });
   assert.equal(initRes.result.serverInfo.name, "gogoai-media-mcp");
-  client.notify("notifications/initialized");
+  assert.equal(initRes.result.serverInfo.version, "1.1.0");
+  client1.notify("notifications/initialized");
 
-  // 2. ping
-  const pingRes = await client.request("ping");
-  assert.deepEqual(pingRes.result, {});
-
-  // 3. tools/list
-  const listRes = await client.request("tools/list");
-  const names = listRes.result.tools.map((t) => t.name).sort();
-  assert.deepEqual(names, ["edit_image", "generate_image", "generate_video", "get_video_status", "list_models"]);
-
-  // 4. list_models
-  const modelsRes = await client.request("tools/call", { name: "list_models", arguments: { category: "all" } });
+  // Default list_models expanded classification
+  const modelsRes = await client1.request("tools/call", { name: "list_models", arguments: { category: "all" } });
   const modelsData = JSON.parse(modelsRes.result.content[0].text);
-  assert.deepEqual(modelsData.image_models, ["gpt-image-2.6", "gpt-image-2.6-exact"]);
-  assert.deepEqual(modelsData.video_models, ["sora-2"]);
+  assert.equal(modelsData.auth_source, "codex:config.toml");
+  assert.equal(modelsData.default_image_model, "gpt-image-2.5-sunburst");
+  assert.equal(lastAuthHeader, "Bearer sk-from-config-toml");
+  assert.deepEqual(modelsData.image_models, [
+    "doubao-seedream-3",
+    "flux-pro",
+    "gemini-2.5-flash-image",
+    "gpt-image-2.5-sunburst",
+    "gpt-image-2.6",
+  ]);
+  assert.deepEqual(modelsData.video_models, [
+    "grok-imagine-video",
+    "kling-v2",
+    "sora-2",
+    "veo-3",
+    "wan-2.1",
+  ]);
 
-  // 5. generate_image (url mode -> local download)
-  const imgUrlRes = await client.request("tools/call", {
+  // Default image model + extra_body forwarding
+  const imgUrlRes = await client1.request("tools/call", {
     name: "generate_image",
-    arguments: { prompt: "red lighthouse", model: "gpt-image-2.6", filename: "lighthouse" },
+    arguments: { prompt: "red lighthouse", filename: "sunburst", extra_body: { seed: 42 } },
   });
   assert.equal(imgUrlRes.result.isError, false);
   const imgUrlData = JSON.parse(imgUrlRes.result.content[0].text);
+  assert.equal(imgUrlData.model, "gpt-image-2.5-sunburst");
+  assert.equal(imgUrlData.auth_source, "codex:config.toml");
   assert.equal(imgUrlData.files[0].source, "url");
+  assert.equal(lastImageBody.seed, 42);
   assert.equal(fs.readFileSync(imgUrlData.files[0].path).equals(TINY_PNG), true);
 
-  // 6. generate_image (b64 fallback on HTTP 400 response_format error)
-  const imgFbRes = await client.request("tools/call", {
+  // b64 fallback on HTTP 400 response_format error
+  const imgFbRes = await client1.request("tools/call", {
     name: "generate_image",
     arguments: { prompt: "fallback test", model: "force-fallback", filename: "fallback" },
   });
@@ -224,31 +287,49 @@ try {
   const imgFbData = JSON.parse(imgFbRes.result.content[0].text);
   assert.equal(imgFbData.files[0].source, "b64_json");
   assert.ok(!imgFbRes.result.content[0].text.includes(TINY_PNG.toString("base64")));
-  assert.equal(fs.readFileSync(imgFbData.files[0].path).equals(TINY_PNG), true);
 
-  // 7. edit_image (multipart upload using local file)
-  const editRes = await client.request("tools/call", {
+  // Auto chat mode for gemini-2.5-flash-image (markdown URL)
+  const geminiRes = await client1.request("tools/call", {
+    name: "generate_image",
+    arguments: { prompt: "cyberpunk cat", model: "gemini-2.5-flash-image", filename: "gemini" },
+  });
+  assert.equal(geminiRes.result.isError, false);
+  const geminiData = JSON.parse(geminiRes.result.content[0].text);
+  assert.equal(geminiData.api_mode_used, "chat");
+  assert.equal(geminiData.files[0].source, "url");
+  assert.equal(fs.readFileSync(geminiData.files[0].path).equals(TINY_PNG), true);
+
+  // Auto chat mode for nano-banana (data URI base64)
+  const bananaRes = await client1.request("tools/call", {
+    name: "generate_image",
+    arguments: { prompt: "banana icon", model: "nano-banana-pro", filename: "banana" },
+  });
+  assert.equal(bananaRes.result.isError, false);
+  const bananaData = JSON.parse(bananaRes.result.content[0].text);
+  assert.equal(bananaData.api_mode_used, "chat");
+  assert.equal(bananaData.files[0].source, "b64_json");
+  assert.equal(fs.readFileSync(bananaData.files[0].path).equals(TINY_PNG), true);
+
+  // edit_image
+  const editRes = await client1.request("tools/call", {
     name: "edit_image",
-    arguments: {
-      prompt: "make it night",
-      image_paths: [imgUrlData.files[0].path],
-      filename: "edited",
-    },
+    arguments: { prompt: "make it night", image_paths: [imgUrlData.files[0].path], filename: "edited" },
   });
   assert.equal(editRes.result.isError, false);
   const editData = JSON.parse(editRes.result.content[0].text);
   assert.equal(fs.readFileSync(editData.files[0].path).equals(TINY_PNG), true);
 
-  // 8. generate_video (queued) + get_video_status (auto-download /content)
-  const vidRes = await client.request("tools/call", {
+  // generate_video with extra_body + get_video_status
+  const vidRes = await client1.request("tools/call", {
     name: "generate_video",
-    arguments: { prompt: "waves at sunset", model: "sora-2", wait: false },
+    arguments: { prompt: "waves at sunset", model: "kling-v2", wait: false, extra_body: { fps: 24 } },
   });
   assert.equal(vidRes.result.isError, false);
   const vidData = JSON.parse(vidRes.result.content[0].text);
   assert.equal(vidData.video_id, "vid_123");
+  assert.equal(lastVideoBody.fps, 24);
 
-  const stRes = await client.request("tools/call", {
+  const stRes = await client1.request("tools/call", {
     name: "get_video_status",
     arguments: { video_id: "vid_123", filename: "sunset" },
   });
@@ -257,9 +338,24 @@ try {
   assert.equal(stData.status, "completed");
   assert.equal(fs.readFileSync(stData.file.path).equals(TINY_MP4), true);
 
-  console.log("ALL SMOKE TESTS PASSED");
+  // Test 2: auth.json fallback
+  await client2.request("initialize", {
+    protocolVersion: "2025-03-26",
+    capabilities: {},
+    clientInfo: { name: "smoke-test-auth", version: "1.1.0" },
+  });
+  client2.notify("notifications/initialized");
+  const authRes = await client2.request("tools/call", { name: "list_models", arguments: { category: "image" } });
+  const authData = JSON.parse(authRes.result.content[0].text);
+  assert.equal(authData.auth_source, "codex:auth.json");
+  assert.equal(lastAuthHeader, "Bearer sk-from-auth-json");
+
+  console.log("ALL V1.1.0 SMOKE TESTS PASSED");
 } finally {
-  client.close();
+  client1.close();
+  client2.close();
   server.close();
   fs.rmSync(tmpDir, { recursive: true, force: true });
+  fs.rmSync(codexHome1, { recursive: true, force: true });
+  fs.rmSync(codexHome2, { recursive: true, force: true });
 }

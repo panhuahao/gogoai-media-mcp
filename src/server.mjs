@@ -2,20 +2,32 @@ import readline from "node:readline";
 import { editImage, generateImage, generateVideo, getVideoStatus, listModels } from "./media.mjs";
 
 const SERVER_NAME = "gogoai-media-mcp";
-const SERVER_VERSION = "1.0.0";
+const SERVER_VERSION = "1.1.0";
 const SUPPORTED_PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
 const TOOLS = [
   {
     name: "generate_image",
     description:
-      "Generate image(s) via an OpenAI-compatible gateway (default: https://api.gogoai.asia/v1). Requests response_format='url' by default to avoid huge base64 payloads, automatically downloads the image(s) to a local directory, and returns concise metadata with local file path(s).",
+      "Generate image(s) via an OpenAI-compatible gateway (auto-reuses API key and base_url from ~/.codex/config.toml or auth.json if env vars are omitted). Defaults to gpt-image-2.5-sunburst with response_format='url', downloads locally, and supports gpt-image-*, Flux, Imagen, Gemini Image/Nano Banana, Seedream, Grok Imagine, Midjourney, Ideogram, Qwen-Image, etc.",
     inputSchema: {
       type: "object",
       properties: {
         prompt: { type: "string", description: "Detailed image generation prompt." },
-        model: { type: "string", description: "Image model name (e.g. gpt-image-2.6, gpt-image-2.6-exact, gpt-image-2.5, gpt-image-2)." },
+        model: {
+          type: "string",
+          description:
+            "Image model name (defaults to GOGOAI_IMAGE_MODEL or gpt-image-2.5-sunburst). Also supports gpt-image-2.6, gpt-image-2.6-exact, flux-*, gemini-*-image, nano-banana*, doubao-seedream-*, grok-imagine*, etc.",
+        },
+        api_mode: {
+          type: "string",
+          enum: ["auto", "images", "chat"],
+          default: "auto",
+          description: "Endpoint mode: auto (default; uses /chat/completions for gemini-image/nano-banana, /images/generations otherwise), images, or chat.",
+        },
         size: { type: "string", description: "Image size such as 1024x1024, 1536x1024, 1024x1536, or auto.", default: "1024x1024" },
+        aspect_ratio: { type: "string", description: "Optional aspect ratio for models that support it (e.g. 16:9, 9:16, 1:1)." },
+        style: { type: "string", description: "Optional style preset for compatible models." },
         n: { type: "integer", minimum: 1, maximum: 4, description: "Number of images to generate (1-4).", default: 1 },
         quality: { type: "string", description: "Optional quality (e.g. auto, low, medium, high)." },
         background: { type: "string", description: "Optional background mode (e.g. transparent, opaque, auto)." },
@@ -24,6 +36,10 @@ const TOOLS = [
           type: "string",
           enum: ["url", "b64_json", "auto"],
           description: "Override upstream response_format. Defaults to url (recommended).",
+        },
+        extra_body: {
+          type: "object",
+          description: "Optional extra provider-specific JSON fields merged into the request body (e.g. seed, steps, negative_prompt, resolution).",
         },
         filename: { type: "string", description: "Optional output filename stem or name." },
         output_dir: { type: "string", description: "Optional directory to save downloaded image(s)." },
@@ -46,7 +62,7 @@ const TOOLS = [
           description: "One or more local file paths or http(s) URLs of source image(s).",
         },
         mask_path: { type: "string", description: "Optional local path or URL for mask image." },
-        model: { type: "string", description: "Image editing model name (defaults to GOGOAI_IMAGE_MODEL)." },
+        model: { type: "string", description: "Image editing model name (defaults to GOGOAI_IMAGE_MODEL or gpt-image-2.5-sunburst)." },
         size: { type: "string", description: "Optional output image size (e.g. 1024x1024, auto)." },
         quality: { type: "string", description: "Optional quality (e.g. auto, low, medium, high)." },
         n: { type: "integer", minimum: 1, maximum: 4, default: 1 },
@@ -61,17 +77,21 @@ const TOOLS = [
   {
     name: "generate_video",
     description:
-      "Submit a video generation job via an OpenAI/sub2api-compatible /v1/videos (or /v1/videos/generations) endpoint. Downloads immediately if a URL is returned, or optionally polls until completion when wait=true.",
+      "Submit a video generation job via an OpenAI/sub2api-compatible /v1/videos (or /v1/videos/generations) endpoint. Supports Sora, Veo, Kling, Wan, Seedance, Hailuo, Luma, Runway, Vidu, Grok Video, etc. Downloads immediately if a URL is returned, or polls when wait=true.",
     inputSchema: {
       type: "object",
       properties: {
         prompt: { type: "string", description: "Video generation prompt." },
-        model: { type: "string", description: "Video model name (defaults to GOGOAI_VIDEO_MODEL)." },
+        model: { type: "string", description: "Video model name (defaults to GOGOAI_VIDEO_MODEL or sora-2)." },
         seconds: { type: "number", description: "Optional video duration in seconds." },
         duration: { type: "number", description: "Alias for seconds on some gateways." },
         size: { type: "string", description: "Optional resolution/size (e.g. 1280x720, 720p, 1080p)." },
         aspect_ratio: { type: "string", description: "Optional aspect ratio (e.g. 16:9, 9:16, 1:1)." },
         image_path: { type: "string", description: "Optional reference image (local path, http(s) URL, or data URL) for image-to-video." },
+        extra_body: {
+          type: "object",
+          description: "Optional extra provider-specific JSON fields (e.g. fps, seed, negative_prompt, camera_control, generate_audio, end_image_url).",
+        },
         wait: { type: "boolean", default: false, description: "If true, poll until completion and download the video." },
         poll_interval_seconds: { type: "integer", minimum: 2, maximum: 30, default: 5 },
         max_wait_seconds: { type: "integer", minimum: 10, maximum: 900, default: 300 },
@@ -154,7 +174,6 @@ async function handleMessage(msg) {
   const hasId = Object.prototype.hasOwnProperty.call(msg, "id") && msg.id !== undefined && msg.id !== null;
   const method = msg.method;
 
-  // Notifications have no id and expect no response.
   if (!hasId) {
     return;
   }
@@ -237,7 +256,6 @@ export function startStdioServer() {
       sendError(null, -32700, "Parse error");
       return;
     }
-    // Dispatch asynchronously so multiple concurrent requests never block each other.
     handleMessage(msg).catch((err) => {
       process.stderr.write(`[${SERVER_NAME}] unhandled error: ${err?.stack || err}\n`);
     });
