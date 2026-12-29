@@ -2,11 +2,11 @@
 
 零外部依赖的本地 **MCP（Model Context Protocol）** stdio 服务，适配 **Codex Desktop / Codex CLI / Claude Desktop / Cursor / Cherry Studio** 等桌面客户端，对接 `https://api.gogoai.asia/v1` 或任意 **OpenAI / sub2api 兼容网关**，统一支持 **生图、改图与视频生成**。
 
-## v1.2.1 核心亮点
+## v1.2.2 核心亮点
 
-1. **内置配套 Codex Skill（`skills/gogoai-media/SKILL.md`）+ `--install-skill` 一键安装**：强制将生图/改图/视频路由到 `gogoai-media` MCP 并默认使用 `gpt-image-2.5-sunburst` + `webp`，防止 Codex Desktop 误调内置 `imagegen`（强制走更慢的 `gpt-image-2` 并把 4MB+ 裸 PNG 塞满上下文拖慢后续对话）。
+1. **内置配套 Codex Skill（`skills/gogoai-media/SKILL.md`）+ `--install-skill` 一键安装**：强制将生图/改图/视频路由到 `gogoai-media` MCP 默认生图使用 `gpt-image-2.6-flare`、修图/改图使用 `gpt-image-2.5-sunburst`（用户指定模型时优先使用指定模型）+ `webp`，防止 Codex Desktop 误调内置 `imagegen`（强制走更慢的 `gpt-image-2` 并把 4MB+ 裸 PNG 塞满上下文拖慢后续对话）。
 2. **免重复填写 API Key 与 Base URL**：自动读取 Codex 的 `config.toml`（`experimental_bearer_token` / `api_key` / `http_headers.Authorization` / `env_key` / `base_url`）和 `auth.json`（`OPENAI_API_KEY`），装进 Codex 时**不用再填一遍 Key**。
-3. **默认模型 `gpt-image-2.5-sunburst`，并兼容更广泛的图像/视频模型**：
+3. **分场景默认模型（生图 `gpt-image-2.6-flare` / 修图 `gpt-image-2.5-sunburst`），用户可随时指定其他模型**：
    - 图像模型：支持 `/v1/images/generations`（`gpt-image-*`、Flux、Imagen、Seedream、Grok Imagine、Ideogram、Recraft、Qwen-Image、CogView 等）与 `/v1/chat/completions` 自动识别（`gemini-*-image*`、`nano-banana*` 等），并支持 `extra_body` 透传厂商扩展参数。
    - 视频模型：内置 `generate_video` 与 `get_video_status`，原生兼容 `/v1/videos`（及 `/v1/videos/generations`）与 `/content` 下载（Sora、Veo、Kling、Wan、Seedance、Hailuo、Luma、Runway、Vidu、Grok Video 等）。
 4. **解决 Codex Desktop 内置 `imagegen` 不下载纯 URL、以及 4MB base64 拖慢对话的问题**：默认固定传 `"response_format": "url"`（响应约 `0.5 KB`），本地自动下载落盘，只向模型返回 **本地文件路径 + URL + 文件大小**。
@@ -27,7 +27,7 @@
    - [mcp_servers.gogoai-media.env] 配置：
      GOGOAI_OUTPUT_DIR = "C:/Users/你的用户名/Pictures/gogoai-media"
      GOGOAI_IMAGE_OUTPUT_FORMAT = "webp"
-   （API Key 和 base_url 会自动复用我 config.toml / auth.json 里已有的配置，默认生图模型已为 gpt-image-2.5-sunburst）；
+   （API Key 和 base_url 会自动复用我 config.toml / auth.json 里已有的配置，默认生图为 gpt-image-2.6-flare，默认修图/改图为 gpt-image-2.5-sunburst，用户也可按需指定模型）；
 4. 保留我原有的其他配置不要覆盖，完成后执行 codex mcp list 与 gogoai-media-mcp --version 验证。
 ```
 
@@ -51,7 +51,7 @@ npx -y github:panhuahao/gogoai-media-mcp --install-skill
 
 Skill 生效内容：
 - 所有生图 / 改图 / 视频请求强制走 `gogoai-media` MCP，**禁止**调用内置 `imagegen`
-- 默认模型 `gpt-image-2.5-sunburst` + 默认 `output_format: "webp"`（体积约 `40–150 KB`，改图和看图都快得多）
+- 生图默认 `gpt-image-2.6-flare`、修图/改图默认 `gpt-image-2.5-sunburst`（用户指定时按指定模型调用）+ 默认 `output_format: "webp"`（体积约 `40–150 KB`，改图和看图都快得多）
 - 正常生图不再多跑一轮 `list_models`，也不默认无谓调用 `view_image` 塞入大图
 
 安装完成后，**从系统托盘完全退出并重启 Codex Desktop**（或重启 Codex CLI）即可加载。
@@ -123,7 +123,7 @@ GOGOAI_IMAGE_OUTPUT_FORMAT = "webp"
 
 ## 多模型兼容说明
 
-- **默认模型**：`gpt-image-2.5-sunburst`
+- **默认模型**：生图（`generate_image`）默认 `gpt-image-2.6-flare`，修图/改图（`edit_image`）默认 `gpt-image-2.5-sunburst`；用户指定 `model` 时优先使用指定模型
 - **图像模型（`/v1/images/generations`）**：`gpt-image-2.5-sunburst`、`gpt-image-2.5`、`gpt-image-2.5-flare`、`gpt-image-2.6`、`gpt-image-2.6-exact`、`gpt-image-2.6-flare`、`gpt-image-2.6-sunburst`、`gpt-image-2`、`flux-*`、`imagen-*`、`doubao-seedream-*`、`grok-imagine*`、`midjourney`、`ideogram`、`recraft`、`qwen-image`、`cogview` 等。
 - **Chat 封装图像模型（`api_mode="auto"` 自动走 `/v1/chat/completions`）**：`gemini-*-image*`、`nano-banana*`（自动解析 Markdown URL 或 `data:image/...;base64,...` 并下载到本地）。其他走 chat 协议的模型可显式传 `api_mode: "chat"`。
 - **视频模型（`/v1/videos` 或 `/v1/videos/generations`）**：`sora-*`、`veo-*`、`kling-*`、`wan-*`、`seedance-*`、`hailuo-*`、`luma-*`、`runway-*`、`vidu-*`、`grok-imagine-video*` 等。
@@ -135,8 +135,8 @@ GOGOAI_IMAGE_OUTPUT_FORMAT = "webp"
 
 | 工具名 | 说明 | 关键参数 |
 | --- | --- | --- |
-| `generate_image` | 文生图，默认 `gpt-image-2.5-sunburst` + `response_format=url`，自动下载到本地 | `prompt`（必填）, `model`, `api_mode`, `size`, `aspect_ratio`, `style`, `n`, `quality`, `background`, `output_format`, `response_format`, `extra_body`, `filename`, `output_dir` |
-| `edit_image` | 图生图 / 改图（`/v1/images/edits`），支持本地文件或远程 URL | `prompt`（必填）, `image_paths`（必填数组）, `mask_path`, `model`, `size`, `quality`, `n`, `output_format`, `filename`, `output_dir` |
+| `generate_image` | 文生图，默认 `gpt-image-2.6-flare`（可指定）+ `response_format=url`，自动下载到本地 | `prompt`（必填）, `model`, `api_mode`, `size`, `aspect_ratio`, `style`, `n`, `quality`, `background`, `output_format`, `response_format`, `extra_body`, `filename`, `output_dir` |
+| `edit_image` | 图生图 / 改图（`/v1/images/edits`），默认 `gpt-image-2.5-sunburst`（可指定），支持本地文件或远程 URL | `prompt`（必填）, `image_paths`（必填数组）, `mask_path`, `model`, `size`, `quality`, `n`, `output_format`, `filename`, `output_dir` |
 | `generate_video` | 提交视频生成任务（`/v1/videos` 或 `/v1/videos/generations`），支持同步 URL 直下或异步轮询 | `prompt`（必填）, `model`, `seconds`/`duration`, `size`, `aspect_ratio`, `image_path`, `extra_body`, `wait`, `poll_interval_seconds`, `max_wait_seconds` |
 | `get_video_status` | 查询异步视频任务状态，完成后自动下载 `.mp4`（含 `/v1/videos/{id}/content`） | `video_id`（必填）, `download`, `filename`, `output_dir` |
 | `list_models` | 查询当前网关可用模型，并自动分类为 `image` / `video` / `other` | `category`（`all` / `image` / `video` / `other`） |
@@ -152,7 +152,8 @@ GOGOAI_IMAGE_OUTPUT_FORMAT = "webp"
 | `CODEX_HOME` | `~/.codex` | 自定义 Codex 配置目录 |
 | `GOGOAI_CODEX_CONFIG_PATH` | `<CODEX_HOME>/config.toml` | 显式指定 `config.toml` 路径 |
 | `GOGOAI_OUTPUT_DIR`（兼容 `DOWNLOAD_DIR`） | `~/Pictures/gogoai-media` | 图片与视频默认下载目录 |
-| `GOGOAI_IMAGE_MODEL` | `gpt-image-2.5-sunburst` | 默认生图/改图模型 |
+| `GOGOAI_IMAGE_MODEL` | `gpt-image-2.6-flare` | 默认生图模型（`generate_image`） |
+| `GOGOAI_EDIT_IMAGE_MODEL` | `gpt-image-2.5-sunburst` | 默认修图/改图模型（`edit_image`） |
 | `GOGOAI_IMAGE_RESPONSE_FORMAT` | `url` | `url`（推荐）/ `b64_json` / `auto`；上游 400 拒绝时自动去掉重试 |
 | `GOGOAI_IMAGE_OUTPUT_FORMAT` | 空 | 可选 `png` / `webp` / `jpeg`（推荐 `webp`，体积小且上游不支持时自动回退） |
 | `GOGOAI_VIDEO_MODEL` | `sora-2` | 默认视频模型 |

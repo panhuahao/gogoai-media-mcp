@@ -12,12 +12,13 @@ Always route image and video requests through the `gogoai-media` MCP server (`ge
 - **Never** call Codex's built-in `imagegen` tool. Built-in `imagegen` forces slower `gpt-image-2` and injects multi-MB raw PNGs into conversation context, heavily slowing down subsequent turns.
 
 ## 2. Fast Defaults for `generate_image`
-- Default `model`: `gpt-image-2.5-sunburst` (only switch if the user explicitly requests another model such as `gpt-image-2.6-sunburst`, `gemini-*-image*`, `flux-*`, etc.).
+- Default `model`: `gpt-image-2.6-flare`. If the user explicitly specifies a model (e.g., `gpt-image-2.5-sunburst`, `gpt-image-2.6-sunburst`, `gemini-*-image*`, `flux-*`, etc.), pass that exact model instead.
 - Default `output_format`: `"webp"` (compact ~40–150 KB, fast to upload and inspect; the MCP server automatically retries without it if an upstream rejects it). Only use `"png"` or `"jpeg"` if the user explicitly asks for that format.
 - Omit `response_format` (the MCP server defaults to `"url"` and saves files locally).
 - Do **not** call `list_models` before normal image generation unless the user asks what models exist or requests a video/non-default model whose exact ID is unknown.
 
 ## 3. Fast Editing with `edit_image`
+- Default `model`: `gpt-image-2.5-sunburst`. If the user explicitly specifies a model, pass that exact model instead.
 - Pass the local file path returned by the previous generation or edit in `image_paths` (prefer compact `.webp` files over multi-MB `.png` files).
 - Keep `output_format: "webp"` unless the user requests another format.
 

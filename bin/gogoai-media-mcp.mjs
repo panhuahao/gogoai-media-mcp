@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { startStdioServer } from "../src/server.mjs";
 
-const VERSION = "1.2.1";
+const VERSION = "1.2.2";
 const args = process.argv.slice(2);
 
 if (args.includes("--version") || args.includes("-v")) {
@@ -46,7 +46,8 @@ if (args.includes("--help") || args.includes("-h")) {
       "  CODEX_HOME                        Override Codex home dir (default: ~/.codex)",
       "  GOGOAI_CODEX_CONFIG_PATH          Override path to config.toml",
       "  GOGOAI_OUTPUT_DIR / DOWNLOAD_DIR  Local save directory (default: ~/Pictures/gogoai-media)",
-      "  GOGOAI_IMAGE_MODEL                Default image model (default: gpt-image-2.5-sunburst)",
+      "  GOGOAI_IMAGE_MODEL                Default generate_image model (default: gpt-image-2.6-flare)",
+      "  GOGOAI_EDIT_IMAGE_MODEL           Default edit_image model (default: gpt-image-2.5-sunburst)",
       "  GOGOAI_IMAGE_RESPONSE_FORMAT      url | b64_json | auto (default: url)",
       "  GOGOAI_IMAGE_OUTPUT_FORMAT        Optional output format: png | webp | jpeg",
       "  GOGOAI_TIMEOUT_MS                 Request/download timeout in ms (default: 300000)",

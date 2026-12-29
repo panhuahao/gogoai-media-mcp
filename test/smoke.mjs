@@ -243,17 +243,18 @@ try {
   const initRes = await client1.request("initialize", {
     protocolVersion: "2025-03-26",
     capabilities: {},
-    clientInfo: { name: "smoke-test", version: "1.2.1" },
+    clientInfo: { name: "smoke-test", version: "1.2.2" },
   });
   assert.equal(initRes.result.serverInfo.name, "gogoai-media-mcp");
-  assert.equal(initRes.result.serverInfo.version, "1.2.1");
+  assert.equal(initRes.result.serverInfo.version, "1.2.2");
   client1.notify("notifications/initialized");
 
   // Default list_models expanded classification
   const modelsRes = await client1.request("tools/call", { name: "list_models", arguments: { category: "all" } });
   const modelsData = JSON.parse(modelsRes.result.content[0].text);
   assert.equal(modelsData.auth_source, "codex:config.toml");
-  assert.equal(modelsData.default_image_model, "gpt-image-2.5-sunburst");
+  assert.equal(modelsData.default_image_model, "gpt-image-2.6-flare");
+  assert.equal(modelsData.default_edit_image_model, "gpt-image-2.5-sunburst");
   assert.equal(lastAuthHeader, "Bearer sk-from-config-toml");
   assert.deepEqual(modelsData.image_models, [
     "doubao-seedream-3",
@@ -277,7 +278,7 @@ try {
   });
   assert.equal(imgUrlRes.result.isError, false);
   const imgUrlData = JSON.parse(imgUrlRes.result.content[0].text);
-  assert.equal(imgUrlData.model, "gpt-image-2.5-sunburst");
+  assert.equal(imgUrlData.model, "gpt-image-2.6-flare");
   assert.equal(imgUrlData.auth_source, "codex:config.toml");
   assert.equal(imgUrlData.files[0].source, "url");
   assert.ok(imgUrlData.view_hint);
@@ -341,6 +342,7 @@ try {
   });
   assert.equal(editRes.result.isError, false);
   const editData = JSON.parse(editRes.result.content[0].text);
+  assert.equal(editData.model, "gpt-image-2.5-sunburst");
   assert.ok(editData.view_hint);
   assert.equal(fs.readFileSync(editData.files[0].path).equals(TINY_PNG), true);
 
@@ -389,11 +391,13 @@ try {
     const skillText = fs.readFileSync(installedSkillPath, "utf8");
     assert.ok(skillText.includes("name: gogoai-media"));
     assert.ok(skillText.includes("generate_image"));
+    assert.ok(skillText.includes("gpt-image-2.6-flare"));
+    assert.ok(skillText.includes("gpt-image-2.5-sunburst"));
   } finally {
     fs.rmSync(skillHome, { recursive: true, force: true });
   }
 
-  console.log("ALL V1.2.1 SMOKE TESTS PASSED");
+  console.log("ALL V1.2.2 SMOKE TESTS PASSED");
 } finally {
   client1.close();
   client2.close();

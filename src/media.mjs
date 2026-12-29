@@ -4,7 +4,8 @@ import path from "node:path";
 import { resolveCodexCredentials } from "./codex-config.mjs";
 
 const DEFAULT_BASE_URL = "https://api.gogoai.asia/v1";
-const DEFAULT_IMAGE_MODEL = "gpt-image-2.5-sunburst";
+const DEFAULT_IMAGE_MODEL = "gpt-image-2.6-flare";
+const DEFAULT_EDIT_IMAGE_MODEL = "gpt-image-2.5-sunburst";
 const DEFAULT_IMAGE_RESPONSE_FORMAT = "url";
 const DEFAULT_VIDEO_MODEL = "sora-2";
 const DEFAULT_VIDEO_ENDPOINT = "/videos";
@@ -71,6 +72,7 @@ export function getConfig() {
     path.join(os.homedir(), "Pictures", "gogoai-media")
   ).trim();
   const imageModel = (process.env.GOGOAI_IMAGE_MODEL || DEFAULT_IMAGE_MODEL).trim();
+  const editImageModel = (process.env.GOGOAI_EDIT_IMAGE_MODEL || DEFAULT_EDIT_IMAGE_MODEL).trim();
   const imageResponseFormat = (process.env.GOGOAI_IMAGE_RESPONSE_FORMAT || DEFAULT_IMAGE_RESPONSE_FORMAT)
     .trim()
     .toLowerCase();
@@ -94,6 +96,7 @@ export function getConfig() {
     baseUrlSource: creds.baseUrlSource,
     outputDir,
     imageModel,
+    editImageModel,
     imageResponseFormat,
     imageOutputFormat,
     videoModel,
@@ -467,6 +470,7 @@ export async function listModels(args = {}) {
     base_url: cfg.baseUrl,
     auth_source: cfg.authSource,
     default_image_model: cfg.imageModel,
+    default_edit_image_model: cfg.editImageModel,
     default_video_model: cfg.videoModel,
   };
   if (category === "image") {
@@ -658,7 +662,7 @@ export async function editImage(args = {}) {
     throw new Error("image_paths (array of local file paths or URLs) is required.");
   }
 
-  const model = String(args.model || cfg.imageModel).trim();
+  const model = String(args.model || cfg.editImageModel).trim();
   const n = Math.max(1, Math.min(4, Number(args.n || 1)));
   const requestedFormat = String(args.response_format || cfg.imageResponseFormat || "url")
     .trim()

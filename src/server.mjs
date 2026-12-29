@@ -2,14 +2,14 @@ import readline from "node:readline";
 import { editImage, generateImage, generateVideo, getVideoStatus, listModels } from "./media.mjs";
 
 const SERVER_NAME = "gogoai-media-mcp";
-const SERVER_VERSION = "1.2.1";
+const SERVER_VERSION = "1.2.2";
 const SUPPORTED_PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
 const TOOLS = [
   {
     name: "generate_image",
     description:
-      "PREFERRED local-download image generation tool (use this instead of built-in imagegen to avoid multi-MB base64 context bloat). Auto-reuses API key and base_url from ~/.codex/config.toml or auth.json. Defaults to gpt-image-2.5-sunburst with response_format='url', downloads locally, and supports gpt-image-*, Flux, Imagen, Gemini Image/Nano Banana, Seedream, Grok Imagine, Midjourney, Ideogram, Qwen-Image, etc.",
+      "PREFERRED local-download image generation tool (use this instead of built-in imagegen to avoid multi-MB base64 context bloat). Auto-reuses API key and base_url from ~/.codex/config.toml or auth.json. Defaults to gpt-image-2.6-flare (unless user specifies another model) with response_format='url', downloads locally, and supports gpt-image-*, Flux, Imagen, Gemini Image/Nano Banana, Seedream, Grok Imagine, Midjourney, Ideogram, Qwen-Image, etc.",
     inputSchema: {
       type: "object",
       properties: {
@@ -17,7 +17,7 @@ const TOOLS = [
         model: {
           type: "string",
           description:
-            "Image model name (defaults to GOGOAI_IMAGE_MODEL or gpt-image-2.5-sunburst). Also supports gpt-image-2.6, gpt-image-2.6-exact, flux-*, gemini-*-image, nano-banana*, doubao-seedream-*, grok-imagine*, etc.",
+            "Optional image model override (defaults to GOGOAI_IMAGE_MODEL or gpt-image-2.6-flare). Also supports gpt-image-2.6, gpt-image-2.6-exact, flux-*, gemini-*-image, nano-banana*, doubao-seedream-*, grok-imagine*, etc.",
         },
         api_mode: {
           type: "string",
@@ -62,7 +62,7 @@ const TOOLS = [
           description: "One or more local file paths or http(s) URLs of source image(s).",
         },
         mask_path: { type: "string", description: "Optional local path or URL for mask image." },
-        model: { type: "string", description: "Image editing model name (defaults to GOGOAI_IMAGE_MODEL or gpt-image-2.5-sunburst)." },
+        model: { type: "string", description: "Optional image editing model override (defaults to GOGOAI_EDIT_IMAGE_MODEL or gpt-image-2.5-sunburst)." },
         size: { type: "string", description: "Optional output image size (e.g. 1024x1024, auto)." },
         quality: { type: "string", description: "Optional quality (e.g. auto, low, medium, high)." },
         n: { type: "integer", minimum: 1, maximum: 4, default: 1 },
