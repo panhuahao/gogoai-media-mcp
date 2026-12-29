@@ -2,7 +2,7 @@ import readline from "node:readline";
 import { editImage, generateImage, generateVideo, getVideoStatus, listModels } from "./media.mjs";
 
 const SERVER_NAME = "gogoai-media-mcp";
-const SERVER_VERSION = "1.2.0";
+const SERVER_VERSION = "1.2.1";
 const SUPPORTED_PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
 const TOOLS = [

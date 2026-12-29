@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -243,10 +243,10 @@ try {
   const initRes = await client1.request("initialize", {
     protocolVersion: "2025-03-26",
     capabilities: {},
-    clientInfo: { name: "smoke-test", version: "1.2.0" },
+    clientInfo: { name: "smoke-test", version: "1.2.1" },
   });
   assert.equal(initRes.result.serverInfo.name, "gogoai-media-mcp");
-  assert.equal(initRes.result.serverInfo.version, "1.2.0");
+  assert.equal(initRes.result.serverInfo.version, "1.2.1");
   client1.notify("notifications/initialized");
 
   // Default list_models expanded classification
@@ -375,7 +375,25 @@ try {
   assert.equal(authData.auth_source, "codex:auth.json");
   assert.equal(lastAuthHeader, "Bearer sk-from-auth-json");
 
-  console.log("ALL V1.2.0 SMOKE TESTS PASSED");
+  // Test 3: --install-skill CLI installs bundled SKILL.md into CODEX_HOME
+  const skillHome = fs.mkdtempSync(path.join(os.tmpdir(), "gogoai-skill-"));
+  try {
+    const installRes = spawnSync(
+      process.execPath,
+      [path.resolve("bin/gogoai-media-mcp.mjs"), "--install-skill"],
+      { env: { ...process.env, CODEX_HOME: skillHome }, encoding: "utf8" },
+    );
+    assert.equal(installRes.status, 0, installRes.stderr);
+    const installedSkillPath = path.join(skillHome, "skills", "gogoai-media", "SKILL.md");
+    assert.equal(fs.existsSync(installedSkillPath), true);
+    const skillText = fs.readFileSync(installedSkillPath, "utf8");
+    assert.ok(skillText.includes("name: gogoai-media"));
+    assert.ok(skillText.includes("generate_image"));
+  } finally {
+    fs.rmSync(skillHome, { recursive: true, force: true });
+  }
+
+  console.log("ALL V1.2.1 SMOKE TESTS PASSED");
 } finally {
   client1.close();
   client2.close();

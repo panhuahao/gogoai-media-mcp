@@ -1,15 +1,42 @@
 #!/usr/bin/env node
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { startStdioServer } from "../src/server.mjs";
 
+const VERSION = "1.2.1";
 const args = process.argv.slice(2);
+
 if (args.includes("--version") || args.includes("-v")) {
-  process.stdout.write("1.2.0\n");
+  process.stdout.write(`${VERSION}\n`);
   process.exit(0);
 }
+
+if (args.includes("--install-skill")) {
+  const srcPath = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "../skills/gogoai-media/SKILL.md",
+  );
+  if (!fs.existsSync(srcPath)) {
+    process.stderr.write(`Bundled skill file not found: ${srcPath}\n`);
+    process.exit(1);
+  }
+  const codexHome = process.env.CODEX_HOME || path.join(os.homedir(), ".codex");
+  const destDir = path.join(codexHome, "skills", "gogoai-media");
+  const destPath = path.join(destDir, "SKILL.md");
+  fs.mkdirSync(destDir, { recursive: true });
+  fs.copyFileSync(srcPath, destPath);
+  process.stdout.write(
+    `Installed Codex skill to: ${destPath}\nRestart Codex Desktop / Codex CLI to load the skill.\n`,
+  );
+  process.exit(0);
+}
+
 if (args.includes("--help") || args.includes("-h")) {
   process.stdout.write(
     [
-      "gogoai-media-mcp v1.2.0",
+      `gogoai-media-mcp v${VERSION}`,
       "Zero-dependency local MCP stdio server for OpenAI-compatible image & video generation.",
       "Automatically reuses API key & base_url from ~/.codex/config.toml (or ~/.codex/auth.json).",
       "",
@@ -29,6 +56,7 @@ if (args.includes("--help") || args.includes("-h")) {
       "",
       "Usage:",
       "  gogoai-media-mcp                  Start MCP stdio server",
+      "  gogoai-media-mcp --install-skill  Install bundled Codex skill into $CODEX_HOME/skills/gogoai-media/SKILL.md",
       "  gogoai-media-mcp --version        Print version",
       "  gogoai-media-mcp --help           Print help",
       "",

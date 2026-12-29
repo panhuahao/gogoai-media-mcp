@@ -1,6 +1,6 @@
 {
   "name": "gogoai-media-mcp",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Zero-dependency local MCP server for OpenAI-compatible image and video generation with automatic Codex config.toml auth discovery and local download.",
   "type": "module",
   "license": "MIT",
@@ -15,6 +15,7 @@
   "files": [
     "bin",
     "src",
+    "skills",
     "README.md",
     "LICENSE"
   ],
