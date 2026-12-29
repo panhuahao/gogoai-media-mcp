@@ -1,0 +1,38 @@
+{
+  "name": "gogoai-media-mcp",
+  "version": "1.0.0",
+  "description": "Zero-dependency local MCP server for OpenAI-compatible image and video generation with automatic local download (built for Codex Desktop / CLI and api.gogoai.asia / sub2api).",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/panhuahao/gogoai-media-mcp.git"
+  },
+  "homepage": "https://github.com/panhuahao/gogoai-media-mcp#readme",
+  "bin": {
+    "gogoai-media-mcp": "./bin/gogoai-media-mcp.mjs"
+  },
+  "files": [
+    "bin",
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "start": "node ./bin/gogoai-media-mcp.mjs",
+    "test": "node ./test/smoke.mjs"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "codex",
+    "image-generation",
+    "video-generation",
+    "openai",
+    "sub2api",
+    "gogoai"
+  ]
+}
