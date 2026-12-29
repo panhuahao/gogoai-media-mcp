@@ -70,6 +70,11 @@ async function startMockServer() {
     if (req.method === "POST" && url.pathname === "/v1/images/generations") {
       const body = JSON.parse((await readBody(req)).toString("utf8"));
       lastImageBody = body;
+      if (body.model === "force-output-fallback" && body.output_format) {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: { message: "Unknown parameter: output_format" } }));
+        return;
+      }
       if (body.model === "force-fallback" && body.response_format === "url") {
         res.writeHead(400, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ error: { message: "Unknown parameter: response_format" } }));
@@ -238,10 +243,10 @@ try {
   const initRes = await client1.request("initialize", {
     protocolVersion: "2025-03-26",
     capabilities: {},
-    clientInfo: { name: "smoke-test", version: "1.1.0" },
+    clientInfo: { name: "smoke-test", version: "1.2.0" },
   });
   assert.equal(initRes.result.serverInfo.name, "gogoai-media-mcp");
-  assert.equal(initRes.result.serverInfo.version, "1.1.0");
+  assert.equal(initRes.result.serverInfo.version, "1.2.0");
   client1.notify("notifications/initialized");
 
   // Default list_models expanded classification
@@ -275,8 +280,27 @@ try {
   assert.equal(imgUrlData.model, "gpt-image-2.5-sunburst");
   assert.equal(imgUrlData.auth_source, "codex:config.toml");
   assert.equal(imgUrlData.files[0].source, "url");
+  assert.ok(imgUrlData.view_hint);
   assert.equal(lastImageBody.seed, 42);
   assert.equal(fs.readFileSync(imgUrlData.files[0].path).equals(TINY_PNG), true);
+
+  // output_format pass-through & HTTP 400 output_format fallback retry
+  const imgFmtRes = await client1.request("tools/call", {
+    name: "generate_image",
+    arguments: { prompt: "fmt test", model: "gpt-image-2.5-sunburst", output_format: "webp", filename: "fmt-ok" },
+  });
+  assert.equal(imgFmtRes.result.isError, false);
+  const imgFmtData = JSON.parse(imgFmtRes.result.content[0].text);
+  assert.equal(imgFmtData.output_format_sent, "webp");
+  assert.equal(lastImageBody.output_format, "webp");
+
+  const imgFmtFbRes = await client1.request("tools/call", {
+    name: "generate_image",
+    arguments: { prompt: "fmt fb", model: "force-output-fallback", output_format: "webp", filename: "fmt-fb" },
+  });
+  assert.equal(imgFmtFbRes.result.isError, false);
+  const imgFmtFbData = JSON.parse(imgFmtFbRes.result.content[0].text);
+  assert.equal(imgFmtFbData.output_format_sent, null);
 
   // b64 fallback on HTTP 400 response_format error
   const imgFbRes = await client1.request("tools/call", {
@@ -317,6 +341,7 @@ try {
   });
   assert.equal(editRes.result.isError, false);
   const editData = JSON.parse(editRes.result.content[0].text);
+  assert.ok(editData.view_hint);
   assert.equal(fs.readFileSync(editData.files[0].path).equals(TINY_PNG), true);
 
   // generate_video with extra_body + get_video_status
@@ -350,7 +375,7 @@ try {
   assert.equal(authData.auth_source, "codex:auth.json");
   assert.equal(lastAuthHeader, "Bearer sk-from-auth-json");
 
-  console.log("ALL V1.1.0 SMOKE TESTS PASSED");
+  console.log("ALL V1.2.0 SMOKE TESTS PASSED");
 } finally {
   client1.close();
   client2.close();

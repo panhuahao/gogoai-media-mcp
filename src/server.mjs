@@ -2,14 +2,14 @@ import readline from "node:readline";
 import { editImage, generateImage, generateVideo, getVideoStatus, listModels } from "./media.mjs";
 
 const SERVER_NAME = "gogoai-media-mcp";
-const SERVER_VERSION = "1.1.0";
+const SERVER_VERSION = "1.2.0";
 const SUPPORTED_PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
 const TOOLS = [
   {
     name: "generate_image",
     description:
-      "Generate image(s) via an OpenAI-compatible gateway (auto-reuses API key and base_url from ~/.codex/config.toml or auth.json if env vars are omitted). Defaults to gpt-image-2.5-sunburst with response_format='url', downloads locally, and supports gpt-image-*, Flux, Imagen, Gemini Image/Nano Banana, Seedream, Grok Imagine, Midjourney, Ideogram, Qwen-Image, etc.",
+      "PREFERRED local-download image generation tool (use this instead of built-in imagegen to avoid multi-MB base64 context bloat). Auto-reuses API key and base_url from ~/.codex/config.toml or auth.json. Defaults to gpt-image-2.5-sunburst with response_format='url', downloads locally, and supports gpt-image-*, Flux, Imagen, Gemini Image/Nano Banana, Seedream, Grok Imagine, Midjourney, Ideogram, Qwen-Image, etc.",
     inputSchema: {
       type: "object",
       properties: {
@@ -50,7 +50,7 @@ const TOOLS = [
   {
     name: "edit_image",
     description:
-      "Edit or combine local/remote image(s) using /v1/images/edits, automatically download the resulting image(s) to disk, and return local file path(s).",
+      "PREFERRED local-download image editing tool (use this instead of built-in imagegen to avoid multi-MB base64 context bloat). Edits or combines local/remote image(s) via /v1/images/edits, auto-downloads result(s) to disk, and returns concise local path metadata.",
     inputSchema: {
       type: "object",
       properties: {
@@ -67,6 +67,11 @@ const TOOLS = [
         quality: { type: "string", description: "Optional quality (e.g. auto, low, medium, high)." },
         n: { type: "integer", minimum: 1, maximum: 4, default: 1 },
         background: { type: "string", description: "Optional background mode." },
+        output_format: {
+          type: "string",
+          enum: ["png", "webp", "jpeg"],
+          description: "Optional output format (webp/jpeg produce much smaller files; auto-retries without it if upstream rejects).",
+        },
         response_format: { type: "string", enum: ["url", "b64_json", "auto"] },
         filename: { type: "string", description: "Optional output filename stem or name." },
         output_dir: { type: "string", description: "Optional directory to save downloaded image(s)." },

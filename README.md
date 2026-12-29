@@ -2,14 +2,14 @@
 
 零外部依赖的本地 **MCP（Model Context Protocol）** stdio 服务，适配 **Codex Desktop / Codex CLI / Claude Desktop / Cursor / Cherry Studio** 等桌面客户端，对接 `https://api.gogoai.asia/v1` 或任意 **OpenAI / sub2api 兼容网关**，统一支持 **生图、改图与视频生成**。
 
-## v1.1.0 核心亮点
+## v1.2.0 核心亮点
 
 1. **免重复填写 API Key 与 Base URL**：自动读取 Codex 的 `config.toml`（`experimental_bearer_token` / `api_key` / `http_headers.Authorization` / `env_key` / `base_url`）和 `auth.json`（`OPENAI_API_KEY`），装进 Codex 时**不用再填一遍 Key**。
 2. **默认模型 `gpt-image-2.5-sunburst`，并兼容更广泛的图像/视频模型**：
    - 图像模型：支持 `/v1/images/generations`（`gpt-image-*`、Flux、Imagen、Seedream、Grok Imagine、Ideogram、Recraft、Qwen-Image、CogView 等）与 `/v1/chat/completions` 自动识别（`gemini-*-image*`、`nano-banana*` 等），并支持 `extra_body` 透传厂商扩展参数。
    - 视频模型：内置 `generate_video` 与 `get_video_status`，原生兼容 `/v1/videos`（及 `/v1/videos/generations`）与 `/content` 下载（Sora、Veo、Kling、Wan、Seedance、Hailuo、Luma、Runway、Vidu、Grok Video 等）。
 3. **解决 Codex Desktop 内置 `imagegen` 不下载纯 URL、以及 4MB base64 拖慢对话的问题**：默认固定传 `"response_format": "url"`（响应约 `0.5 KB`），本地自动下载落盘，只向模型返回 **本地文件路径 + URL + 文件大小**。
-4. **零依赖、即开即用**：纯 Node.js（`>=18`）标准库实现，支持 `npx -y github:panhuahao/gogoai-media-mcp` 直接启动。
+4. **零依赖、更稳的超时与体积控制**：纯 Node.js（`>=18`）标准库实现；默认超时提升至 **`300s`**（避免大图改图超时），支持可选 `GOGOAI_IMAGE_OUTPUT_FORMAT = "webp"` / `"jpeg"`（上游不支持时自动去掉重试），返回结果自带 `view_hint` 减少无谓读入 4MB 原图。
 
 ---
 
@@ -111,10 +111,11 @@ GOGOAI_OUTPUT_DIR = "C:/Users/你的用户名/Pictures/gogoai-media"
 | `GOGOAI_OUTPUT_DIR`（兼容 `DOWNLOAD_DIR`） | `~/Pictures/gogoai-media` | 图片与视频默认下载目录 |
 | `GOGOAI_IMAGE_MODEL` | `gpt-image-2.5-sunburst` | 默认生图/改图模型 |
 | `GOGOAI_IMAGE_RESPONSE_FORMAT` | `url` | `url`（推荐）/ `b64_json` / `auto`；上游 400 拒绝时自动去掉重试 |
+| `GOGOAI_IMAGE_OUTPUT_FORMAT` | 空 | 可选 `png` / `webp` / `jpeg`（`webp`/`jpeg` 可显著减小文件体积；上游不支持时自动回退） |
 | `GOGOAI_VIDEO_MODEL` | `sora-2` | 默认视频模型 |
 | `GOGOAI_VIDEO_ENDPOINT` | `/videos` | 默认视频提交路径（404/405 自动回退 `/videos/generations`） |
 | `GOGOAI_USER_AGENT` | `OpenAI/Node 4.0` | 请求上游携带的 User-Agent |
-| `GOGOAI_TIMEOUT_MS` | `180000` | 单次请求/下载超时（毫秒） |
+| `GOGOAI_TIMEOUT_MS` | `300000` | 单次请求/下载超时（毫秒，默认 5 分钟） |
 | `GOGOAI_RETURN_INLINE_IMAGE` | `false` | 是否同时附带内联图片块（建议保持 `false` 节省上下文） |
 | `GOGOAI_INLINE_MAX_BYTES` | `262144` | 开启内联图片时的最大字节上限 |
 

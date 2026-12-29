@@ -9,8 +9,10 @@ const DEFAULT_IMAGE_RESPONSE_FORMAT = "url";
 const DEFAULT_VIDEO_MODEL = "sora-2";
 const DEFAULT_VIDEO_ENDPOINT = "/videos";
 const DEFAULT_USER_AGENT = "OpenAI/Node 4.0";
-const DEFAULT_TIMEOUT_MS = 180_000;
+const DEFAULT_TIMEOUT_MS = 300_000;
 const DEFAULT_INLINE_MAX_BYTES = 262_144;
+const VIEW_HINT =
+  "Image saved locally. Share the local path/URL with the user; avoid reading multi-MB image bytes into context unless visual inspection is needed.";
 
 // Check video patterns before image patterns so names like "grok-imagine-video" classify as video.
 const VIDEO_MODEL_PATTERNS = [
@@ -72,6 +74,7 @@ export function getConfig() {
   const imageResponseFormat = (process.env.GOGOAI_IMAGE_RESPONSE_FORMAT || DEFAULT_IMAGE_RESPONSE_FORMAT)
     .trim()
     .toLowerCase();
+  const imageOutputFormat = (process.env.GOGOAI_IMAGE_OUTPUT_FORMAT || "").trim().toLowerCase();
   const videoModel = (process.env.GOGOAI_VIDEO_MODEL || DEFAULT_VIDEO_MODEL).trim();
   let videoEndpoint = (process.env.GOGOAI_VIDEO_ENDPOINT || DEFAULT_VIDEO_ENDPOINT).trim();
   if (!videoEndpoint.startsWith("/")) {
@@ -92,6 +95,7 @@ export function getConfig() {
     outputDir,
     imageModel,
     imageResponseFormat,
+    imageOutputFormat,
     videoModel,
     videoEndpoint,
     userAgent,
@@ -508,6 +512,7 @@ async function generateImageViaChat(cfg, { model, prompt, extraBody, outputDir, 
       auth_source: cfg.authSource,
       elapsed_ms: Date.now() - t0,
       output_dir: dir,
+      view_hint: VIEW_HINT,
       files,
     },
     inlineBlocks,
@@ -539,9 +544,12 @@ export async function generateImage(args = {}) {
     .toLowerCase();
 
   const payload = { model, prompt, n, size };
+  const requestedOutputFormat = String(args.output_format || cfg.imageOutputFormat || "")
+    .trim()
+    .toLowerCase();
   if (args.quality) payload.quality = String(args.quality).trim();
   if (args.background) payload.background = String(args.background).trim();
-  if (args.output_format) payload.output_format = String(args.output_format).trim();
+  if (requestedOutputFormat) payload.output_format = requestedOutputFormat;
   if (args.aspect_ratio) payload.aspect_ratio = String(args.aspect_ratio).trim();
   if (args.style) payload.style = String(args.style).trim();
   if (requestedFormat && requestedFormat !== "auto") {
@@ -551,29 +559,38 @@ export async function generateImage(args = {}) {
 
   const t0 = Date.now();
   let resp;
-  try {
-    resp = await apiJsonRequest(cfg, "POST", "/images/generations", payload);
-  } catch (err) {
-    const msg = String(err.message || "");
-    if (err.status === 400 && payload.response_format === "url" && /response_format/i.test(msg)) {
-      delete payload.response_format;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
       resp = await apiJsonRequest(cfg, "POST", "/images/generations", payload);
-    } else if (
-      apiMode === "auto" &&
-      (err.status === 400 || err.status === 404) &&
-      /chat.?completions|not supported on.*images|unsupported.*endpoint/i.test(msg)
-    ) {
-      return await generateImageViaChat(cfg, {
-        model,
-        prompt,
-        extraBody: args.extra_body,
-        outputDir: args.output_dir,
-        filename: args.filename,
-      });
-    } else if (err.status === 400 && /size/i.test(msg) && payload.size) {
-      delete payload.size;
-      resp = await apiJsonRequest(cfg, "POST", "/images/generations", payload);
-    } else {
+      break;
+    } catch (err) {
+      const msg = String(err.message || "");
+      if (attempt < 2 && err.status === 400 && payload.response_format === "url" && /response_format/i.test(msg)) {
+        delete payload.response_format;
+        continue;
+      }
+      if (attempt < 2 && err.status === 400 && payload.output_format && /output_format/i.test(msg)) {
+        delete payload.output_format;
+        continue;
+      }
+      if (
+        attempt === 0 &&
+        apiMode === "auto" &&
+        (err.status === 400 || err.status === 404) &&
+        /chat.?completions|not supported on.*images|unsupported.*endpoint/i.test(msg)
+      ) {
+        return await generateImageViaChat(cfg, {
+          model,
+          prompt,
+          extraBody: args.extra_body,
+          outputDir: args.output_dir,
+          filename: args.filename,
+        });
+      }
+      if (attempt < 2 && err.status === 400 && /size/i.test(msg) && payload.size) {
+        delete payload.size;
+        continue;
+      }
       throw err;
     }
   }
@@ -597,8 +614,10 @@ export async function generateImage(args = {}) {
       auth_source: cfg.authSource,
       size: payload.size || null,
       response_format_sent: payload.response_format || "omitted",
+      output_format_sent: payload.output_format || null,
       elapsed_ms: Date.now() - t0,
       output_dir: dir,
+      view_hint: VIEW_HINT,
       files,
     },
     inlineBlocks,
@@ -644,8 +663,11 @@ export async function editImage(args = {}) {
   const requestedFormat = String(args.response_format || cfg.imageResponseFormat || "url")
     .trim()
     .toLowerCase();
+  const requestedOutputFormat = String(args.output_format || cfg.imageOutputFormat || "")
+    .trim()
+    .toLowerCase();
 
-  const buildForm = async (includeFormat) => {
+  const buildForm = async (includeFormat, includeOutputFormat) => {
     const form = new FormData();
     form.append("model", model);
     form.append("prompt", prompt);
@@ -653,6 +675,9 @@ export async function editImage(args = {}) {
     if (args.size) form.append("size", String(args.size).trim());
     if (args.quality) form.append("quality", String(args.quality).trim());
     if (args.background) form.append("background", String(args.background).trim());
+    if (includeOutputFormat && requestedOutputFormat) {
+      form.append("output_format", requestedOutputFormat);
+    }
     if (includeFormat && requestedFormat && requestedFormat !== "auto") {
       form.append("response_format", requestedFormat);
     }
@@ -693,13 +718,23 @@ export async function editImage(args = {}) {
     return resp.json();
   };
 
+  let includeFormat = true;
+  let includeOutputFormat = Boolean(requestedOutputFormat);
   let resp;
-  try {
-    resp = await doPost(await buildForm(true));
-  } catch (err) {
-    if (err.status === 400 && requestedFormat === "url" && /response_format/i.test(String(err.message || ""))) {
-      resp = await doPost(await buildForm(false));
-    } else {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      resp = await doPost(await buildForm(includeFormat, includeOutputFormat));
+      break;
+    } catch (err) {
+      const msg = String(err.message || "");
+      if (attempt < 2 && err.status === 400 && includeFormat && requestedFormat === "url" && /response_format/i.test(msg)) {
+        includeFormat = false;
+        continue;
+      }
+      if (attempt < 2 && err.status === 400 && includeOutputFormat && /output_format/i.test(msg)) {
+        includeOutputFormat = false;
+        continue;
+      }
       throw err;
     }
   }
@@ -720,8 +755,10 @@ export async function editImage(args = {}) {
       model,
       base_url: cfg.baseUrl,
       auth_source: cfg.authSource,
+      output_format_sent: includeOutputFormat ? requestedOutputFormat : null,
       elapsed_ms: Date.now() - t0,
       output_dir: dir,
+      view_hint: VIEW_HINT,
       files,
     },
     inlineBlocks,
